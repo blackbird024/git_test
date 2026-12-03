@@ -1,0 +1,110 @@
+#!/bin/bash
+# trading-guard · bloquea la conexión con el bróker fuera de tu horario de trading.
+#
+# Dentro del horario (lunes a viernes, 9:00-11:30 Nueva York = 15:00-17:30 Italia, con los cambios de hora
+# ajustados solos) los servidores del bróker funcionan. Fuera de él se redirigen a 0.0.0.0 en /etc/hosts:
+# TradingView sigue funcionando para analizar y para Replay, pero no puede conectar con Tradovate.
+# Los stops y objetivos ya enviados viven en el servidor del bróker y siguen funcionando aunque estés bloqueado.
+#
+# Uso (como root):  trading-guard apply        aplica el estado que toca ahora (lo llama el temporizador cada minuto)
+#                   trading-guard status       muestra si estás dentro o fuera del horario
+#                   trading-guard emergencia   desbloquea 15 minutos SOLO para cerrar una posición (queda registrado)
+set -euo pipefail
+
+# ── Configuración ─────────────────────────────────────────────────────────────────────────────────
+TZ_MERCADO="America/New_York"
+INICIO="09:00"          # 15:00 Italia: preparación
+FIN="11:30"             # 17:30 Italia: la ventana de entradas acaba a las 17:00; 30 min para cerrar
+DIAS="1 2 3 4 5"        # 1 = lunes … 5 = viernes
+MINUTOS_EMERGENCIA=15
+CERRAR_TRADINGVIEW=1    # 1 = al empezar el bloqueo se cierra TradingView para cortar la conexión ya abierta
+HOSTS_BLOQUEADOS=(
+  live.tradovateapi.com
+  demo.tradovateapi.com
+  md.tradovateapi.com
+  live-api.tradovate.com
+  trader.tradovate.com
+  tradovate.com
+  www.tradovate.com
+)
+
+HOSTS_FILE="${HOSTS_FILE:-/etc/hosts}"
+ESTADO_DIR="${ESTADO_DIR:-/var/lib/trading-guard}"
+LOG="${LOG:-/var/log/trading-guard.log}"
+MARCA="# trading-guard"
+AHORA_EPOCH="${AHORA_EPOCH:-$(date +%s)}"   # se puede fijar para probar
+
+log() { echo "$(date -d "@$AHORA_EPOCH" '+%F %T') $*" >> "$LOG"; }
+
+dentro_de_horario() {
+  local dia hm
+  dia=$(TZ="$TZ_MERCADO" date -d "@$AHORA_EPOCH" +%u)
+  hm=$(TZ="$TZ_MERCADO" date -d "@$AHORA_EPOCH" +%H:%M)
+  [[ " $DIAS " == *" $dia "* ]] || return 1
+  [[ ! "$hm" < "$INICIO" && "$hm" < "$FIN" ]]
+}
+
+emergencia_activa() {
+  [[ -f "$ESTADO_DIR/emergencia_hasta" ]] && (( AHORA_EPOCH < $(cat "$ESTADO_DIR/emergencia_hasta") ))
+}
+
+bloqueado() { grep -q "$MARCA" "$HOSTS_FILE"; }
+
+bloquear() {
+  bloqueado && return 0
+  {
+    for h in "${HOSTS_BLOQUEADOS[@]}"; do
+      echo "0.0.0.0 $h $MARCA"
+      echo ":: $h $MARCA"
+    done
+  } >> "$HOSTS_FILE"
+  command -v resolvectl >/dev/null && resolvectl flush-caches 2>/dev/null || true
+  if [[ "$CERRAR_TRADINGVIEW" == 1 ]]; then
+    pkill -f '/opt/TradingView/tradingview' 2>/dev/null || true
+    pkill -x tradingview 2>/dev/null || true
+  fi
+  log "BLOQUEADO (fuera de horario)"
+}
+
+desbloquear() {
+  bloqueado || return 0
+  local tmp
+  tmp=$(mktemp)
+  grep -v "$MARCA" "$HOSTS_FILE" > "$tmp"
+  cat "$tmp" > "$HOSTS_FILE"
+  rm -f "$tmp"
+  command -v resolvectl >/dev/null && resolvectl flush-caches 2>/dev/null || true
+  log "DESBLOQUEADO ($1)"
+}
+
+hora_texto() {
+  echo "Nueva York $(TZ="$TZ_MERCADO" date -d "@$AHORA_EPOCH" '+%a %H:%M') · Italia $(TZ=Europe/Rome date -d "@$AHORA_EPOCH" '+%a %H:%M')"
+}
+
+cmd="${1:-apply}"
+case "$cmd" in
+  apply)
+    mkdir -p "$ESTADO_DIR"
+    if dentro_de_horario; then desbloquear "horario"
+    elif emergencia_activa; then desbloquear "emergencia"
+    else bloquear
+    fi ;;
+  status)
+    echo "$(hora_texto)"
+    if dentro_de_horario; then echo "Dentro del horario ($INICIO-$FIN NY): bróker permitido."
+    else echo "Fuera del horario ($INICIO-$FIN NY): bróker bloqueado."; fi
+    emergencia_activa && echo "Emergencia activa hasta $(date -d "@$(cat "$ESTADO_DIR/emergencia_hasta")" '+%H:%M')."
+    bloqueado && echo "Estado de /etc/hosts: BLOQUEADO" || echo "Estado de /etc/hosts: libre"
+    echo "Emergencias usadas este mes: $(grep -c "EMERGENCIA $(date -d "@$AHORA_EPOCH" +%Y-%m)" "$LOG" 2>/dev/null || echo 0)" ;;
+  emergencia)
+    mkdir -p "$ESTADO_DIR"
+    echo "Desbloqueo de $MINUTOS_EMERGENCIA minutos SOLO para cerrar una posición abierta."
+    read -r -p "Escribe CERRAR para confirmar: " r
+    [[ "$r" == "CERRAR" ]] || { echo "Cancelado."; exit 1; }
+    echo $(( AHORA_EPOCH + MINUTOS_EMERGENCIA * 60 )) > "$ESTADO_DIR/emergencia_hasta"
+    log "EMERGENCIA $(date -d "@$AHORA_EPOCH" +%Y-%m) desbloqueo de $MINUTOS_EMERGENCIA min"
+    desbloquear "emergencia"
+    echo "Desbloqueado hasta $(date -d "@$(( AHORA_EPOCH + MINUTOS_EMERGENCIA * 60 ))" '+%H:%M'). Cierra la posición y no abras otra." ;;
+  *)
+    echo "Uso: trading-guard {apply|status|emergencia}"; exit 1 ;;
+esac
