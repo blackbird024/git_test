@@ -7,7 +7,7 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 
 if [[ "${1:-}" == "--quitar" ]]; then
   systemctl disable --now trading-guard.timer 2>/dev/null || true
-  sed -i '/# trading-guard/d' /etc/hosts
+  sed -i -e '/# trading-guard/d' -e '/# bloqueo-permanente/d' /etc/hosts
   rm -f /etc/systemd/system/trading-guard.service /etc/systemd/system/trading-guard.timer /usr/local/sbin/trading-guard
   systemctl daemon-reload
   echo "trading-guard desinstalado y /etc/hosts limpio."
