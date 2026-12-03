@@ -9,6 +9,7 @@
 # Uso (como root):  trading-guard apply        aplica el estado que toca ahora (lo llama el temporizador cada minuto)
 #                   trading-guard status       muestra si estás dentro o fuera del horario
 #                   trading-guard emergencia   desbloquea 15 minutos SOLO para cerrar una posición (queda registrado)
+#                   trading-guard retiro       tras cobrar un retiro, abre Lucid 24 h (queda registrado con el importe)
 set -euo pipefail
 
 # ── Configuración ─────────────────────────────────────────────────────────────────────────────────
@@ -29,6 +30,7 @@ HOSTS_BLOQUEADOS=(
 )
 
 # Bloqueados SIEMPRE (también dentro del horario y en emergencia): webs para no comprar más cuentas.
+# Solo se abren al registrar un retiro cobrado (trading-guard retiro), durante RETIRO_HORAS.
 SIEMPRE_BLOQUEADOS=(
   lucidtrading.com
   www.lucidtrading.com
@@ -40,6 +42,7 @@ SIEMPRE_BLOQUEADOS=(
   checkout.lucidtrading.com
 )
 MARCA_SIEMPRE="# bloqueo-permanente"
+RETIRO_HORAS=24
 
 HOSTS_FILE="${HOSTS_FILE:-/etc/hosts}"
 ESTADO_DIR="${ESTADO_DIR:-/var/lib/trading-guard}"
@@ -106,6 +109,22 @@ bloqueo_permanente() {
   rm -f "$tmp"
 }
 
+retiro_activo() {
+  [[ -f "$ESTADO_DIR/retiro_hasta" ]] && (( AHORA_EPOCH < $(cat "$ESTADO_DIR/retiro_hasta") ))
+}
+
+quitar_permanente() {
+  grep -q "$MARCA_SIEMPRE" "$HOSTS_FILE" || return 0
+  local tmp
+  tmp=$(mktemp)
+  grep -v "$MARCA_SIEMPRE" "$HOSTS_FILE" > "$tmp" || true
+  cat "$tmp" > "$HOSTS_FILE"
+  rm -f "$tmp"
+  command -v resolvectl >/dev/null && resolvectl flush-caches 2>/dev/null || true
+}
+
+contar() { local n; n=$(grep -c -- "$1" "$LOG" 2>/dev/null || true); echo "${n:-0}"; }
+
 hora_texto() {
   echo "Nueva York $(TZ="$TZ_MERCADO" date -d "@$AHORA_EPOCH" '+%a %H:%M') · Italia $(TZ=Europe/Rome date -d "@$AHORA_EPOCH" '+%a %H:%M')"
 }
@@ -114,7 +133,7 @@ cmd="${1:-apply}"
 case "$cmd" in
   apply)
     mkdir -p "$ESTADO_DIR"
-    bloqueo_permanente
+    if retiro_activo; then quitar_permanente; else bloqueo_permanente; fi
     if dentro_de_horario; then desbloquear "horario"
     elif emergencia_activa; then desbloquear "emergencia"
     else bloquear
@@ -125,8 +144,11 @@ case "$cmd" in
     else echo "Fuera del horario ($INICIO-$FIN NY): bróker bloqueado."; fi
     emergencia_activa && echo "Emergencia activa hasta $(date -d "@$(cat "$ESTADO_DIR/emergencia_hasta")" '+%H:%M')."
     bloqueado && echo "Estado de /etc/hosts: BLOQUEADO" || echo "Estado de /etc/hosts: libre"
-    grep -q "$MARCA_SIEMPRE" "$HOSTS_FILE" && echo "Bloqueo permanente activo: Lucid Trading (${#SIEMPRE_BLOQUEADOS[@]} dominios)" || echo "Bloqueo permanente: NO aplicado"
-    echo "Emergencias usadas este mes: $(grep -c "EMERGENCIA $(date -d "@$AHORA_EPOCH" +%Y-%m)" "$LOG" 2>/dev/null || echo 0)" ;;
+    if grep -q "$MARCA_SIEMPRE" "$HOSTS_FILE"; then echo "Lucid Trading: BLOQUEADO hasta que registres un retiro cobrado"
+    elif retiro_activo; then echo "Lucid Trading: abierto por retiro hasta $(date -d "@$(cat "$ESTADO_DIR/retiro_hasta")" '+%d/%m %H:%M')"
+    else echo "Lucid Trading: bloqueo NO aplicado (se aplica en el próximo minuto)"; fi
+    echo "Retiros registrados: $(contar " RETIRO ") · último: $(grep " RETIRO " "$LOG" 2>/dev/null | tail -1 | cut -c1-10 || true)"
+    echo "Emergencias usadas este mes: $(contar "EMERGENCIA $(date -d "@$AHORA_EPOCH" +%Y-%m)")" ;;
   emergencia)
     mkdir -p "$ESTADO_DIR"
     echo "Desbloqueo de $MINUTOS_EMERGENCIA minutos SOLO para cerrar una posición abierta."
@@ -136,6 +158,17 @@ case "$cmd" in
     log "EMERGENCIA $(date -d "@$AHORA_EPOCH" +%Y-%m) desbloqueo de $MINUTOS_EMERGENCIA min"
     desbloquear "emergencia"
     echo "Desbloqueado hasta $(date -d "@$(( AHORA_EPOCH + MINUTOS_EMERGENCIA * 60 ))" '+%H:%M'). Cierra la posición y no abras otra." ;;
+  retiro)
+    mkdir -p "$ESTADO_DIR"
+    echo "Solo para cuando el dinero de un retiro ya está en tu cuenta bancaria."
+    read -r -p "¿Cuánto has cobrado (en dólares, solo el número)? " imp
+    [[ "$imp" =~ ^[0-9]+([.,][0-9]+)?$ && "${imp//[.,]/}" -gt 0 ]] || { echo "Importe no válido. Cancelado."; exit 1; }
+    read -r -p "Escribe COBRADO para confirmar que ya lo tienes: " r
+    [[ "$r" == "COBRADO" ]] || { echo "Cancelado."; exit 1; }
+    echo $(( AHORA_EPOCH + RETIRO_HORAS * 3600 )) > "$ESTADO_DIR/retiro_hasta"
+    log "RETIRO $imp USD · Lucid abierto $RETIRO_HORAS h"
+    quitar_permanente
+    echo "Lucid abierto hasta $(date -d "@$(( AHORA_EPOCH + RETIRO_HORAS * 3600 ))" '+%d/%m %H:%M'). Después se vuelve a bloquear solo." ;;
   *)
-    echo "Uso: trading-guard {apply|status|emergencia}"; exit 1 ;;
+    echo "Uso: trading-guard {apply|status|emergencia|retiro}"; exit 1 ;;
 esac

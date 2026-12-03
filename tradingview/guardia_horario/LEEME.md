@@ -8,6 +8,10 @@ para analizar y para Replay, pero no puede conectar con el bróker, así que no 
 - **Al empezar el bloqueo** se cierra TradingView una vez, para cortar la conexión que estuviera abierta.
 - **Tus stops y objetivos ya enviados siguen funcionando**: viven en el servidor del bróker.
 
+## Lucid Trading
+La web de Lucid está bloqueada siempre, a cualquier hora. Solo se abre 24 h al registrar un retiro ya cobrado
+(`sudo trading-guard retiro`), y luego se vuelve a bloquear sola.
+
 ## Instalar
 ```bash
 cd ~/Descargas        # o donde guardaste trading-guard e instalar.sh
@@ -19,6 +23,7 @@ sudo ./instalar.sh
 ```bash
 trading-guard status              # ¿dentro o fuera de horario? ¿cuántas emergencias este mes?
 sudo trading-guard emergencia     # 15 minutos SOLO para cerrar una posición; queda registrado
+sudo trading-guard retiro         # tras cobrar un retiro: abre Lucid Trading 24 h; queda registrado con el importe
 ```
 
 ## Comprobar que bloquea
