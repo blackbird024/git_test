@@ -21,6 +21,8 @@ MINUTOS_EMERGENCIA=15
 CERRAR_TRADINGVIEW=1    # 1 = al empezar el bloqueo se cierra TradingView para cortar la conexión ya abierta
 HOSTS_BLOQUEADOS=(
   live.tradovateapi.com
+  tv-live.tradovateapi.com
+  tv-demo.tradovateapi.com
   demo.tradovateapi.com
   md.tradovateapi.com
   live-api.tradovate.com
