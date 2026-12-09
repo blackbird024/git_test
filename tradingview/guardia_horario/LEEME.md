@@ -3,7 +3,7 @@
 Fuera de tu horario, los servidores de Tradovate quedan bloqueados en `/etc/hosts`: TradingView sigue funcionando
 para analizar y para Replay, pero no puede conectar con el bróker, así que no puedes poner órdenes.
 
-- **Horario permitido:** lunes a viernes, 9:00-11:30 Nueva York = **15:00-17:30 Italia**
+- **Horario permitido:** lunes a viernes, **9:00-11:00 Italia** (mañana, sesión de Londres) y 9:00-11:30 Nueva York = **15:00-17:30 Italia**
   (las semanas en que Europa y EE. UU. cambian de hora en fechas distintas se ajustan solas: 14:00-16:30 Italia).
 - **Al empezar el bloqueo** se cierra TradingView una vez, para cortar la conexión que estuviera abierta.
 - **Tus stops y objetivos ya enviados siguen funcionando**: viven en el servidor del bróker.

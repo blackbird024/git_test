@@ -1,8 +1,8 @@
 #!/bin/bash
 # trading-guard · bloquea la conexión con el bróker fuera de tu horario de trading.
 #
-# Dentro del horario (lunes a viernes, 9:00-11:30 Nueva York = 15:00-17:30 Italia, con los cambios de hora
-# ajustados solos) los servidores del bróker funcionan. Fuera de él se redirigen a 0.0.0.0 en /etc/hosts:
+# Dentro del horario (lunes a viernes, 9:00-11:00 Italia y 9:00-11:30 Nueva York = 15:00-17:30 Italia, con los
+# cambios de hora ajustados solos) los servidores del bróker funcionan. Fuera de él se redirigen a 0.0.0.0 en /etc/hosts:
 # TradingView sigue funcionando para analizar y para Replay, pero no puede conectar con Tradovate.
 # Los stops y objetivos ya enviados viven en el servidor del bróker y siguen funcionando aunque estés bloqueado.
 #
@@ -16,6 +16,10 @@ set -euo pipefail
 TZ_MERCADO="America/New_York"
 INICIO="09:00"          # 15:00 Italia: preparación
 FIN="11:30"             # 17:30 Italia: la ventana de entradas acaba a las 17:00; 30 min para cerrar
+# Segunda ventana, por la mañana en hora de Italia (sesión de Londres). Deja TZ_MANANA vacío para quitarla.
+TZ_MANANA="Europe/Rome"
+INICIO_MANANA="09:00"
+FIN_MANANA="11:00"
 DIAS="1 2 3 4 5"        # 1 = lunes … 5 = viernes
 MINUTOS_EMERGENCIA=15
 CERRAR_TRADINGVIEW=1    # 1 = al empezar el bloqueo se cierra TradingView para cortar la conexión ya abierta
@@ -54,12 +58,23 @@ AHORA_EPOCH="${AHORA_EPOCH:-$(date +%s)}"   # se puede fijar para probar
 
 log() { echo "$(date -d "@$AHORA_EPOCH" '+%F %T') $*" >> "$LOG"; }
 
-dentro_de_horario() {
+en_ventana() {   # en_ventana ZONA INICIO FIN
   local dia hm
-  dia=$(TZ="$TZ_MERCADO" date -d "@$AHORA_EPOCH" +%u)
-  hm=$(TZ="$TZ_MERCADO" date -d "@$AHORA_EPOCH" +%H:%M)
+  dia=$(TZ="$1" date -d "@$AHORA_EPOCH" +%u)
+  hm=$(TZ="$1" date -d "@$AHORA_EPOCH" +%H:%M)
   [[ " $DIAS " == *" $dia "* ]] || return 1
-  [[ ! "$hm" < "$INICIO" && "$hm" < "$FIN" ]]
+  [[ ! "$hm" < "$2" && "$hm" < "$3" ]]
+}
+
+dentro_de_horario() {
+  en_ventana "$TZ_MERCADO" "$INICIO" "$FIN" && return 0
+  [[ -n "$TZ_MANANA" ]] && en_ventana "$TZ_MANANA" "$INICIO_MANANA" "$FIN_MANANA"
+}
+
+horario_texto() {
+  local t="$INICIO-$FIN NY"
+  [[ -n "$TZ_MANANA" ]] && t="$INICIO_MANANA-$FIN_MANANA Italia y $t"
+  echo "$t"
 }
 
 emergencia_activa() {
@@ -142,8 +157,8 @@ case "$cmd" in
     fi ;;
   status)
     echo "$(hora_texto)"
-    if dentro_de_horario; then echo "Dentro del horario ($INICIO-$FIN NY): bróker permitido."
-    else echo "Fuera del horario ($INICIO-$FIN NY): bróker bloqueado."; fi
+    if dentro_de_horario; then echo "Dentro del horario ($(horario_texto)): bróker permitido."
+    else echo "Fuera del horario ($(horario_texto)): bróker bloqueado."; fi
     emergencia_activa && echo "Emergencia activa hasta $(date -d "@$(cat "$ESTADO_DIR/emergencia_hasta")" '+%H:%M')."
     bloqueado && echo "Estado de /etc/hosts: BLOQUEADO" || echo "Estado de /etc/hosts: libre"
     if grep -q "$MARCA_SIEMPRE" "$HOSTS_FILE"; then echo "Lucid Trading: BLOQUEADO hasta que registres un retiro cobrado"
