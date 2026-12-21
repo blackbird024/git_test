@@ -1,0 +1,101 @@
+{
+  "_comentario": "PLANTILLA: todos los parámetros de estrategia están en null a propósito. Defínelos tú; el motor no se ejecuta con valores null. Ver docs/REGLAS.md.",
+  "data": {
+    "timestamp_refers_to": null,
+    "h4_source": null,
+    "h4_resample_offset_minutes": null
+  },
+  "h4": {
+    "structure": {
+      "swing_left": null,
+      "swing_right": null,
+      "tie_rule": null,
+      "break_source": null,
+      "min_consecutive_bearish_breaks": null,
+      "bullish_break_reference": null
+    },
+    "required_components": null,
+    "valid_high": {
+      "method": null
+    },
+    "idm": {
+      "method": null,
+      "swing_left": null,
+      "swing_right": null,
+      "tie_rule": null
+    },
+    "poi": {
+      "type": null,
+      "ob_zone": null,
+      "ob_lookback_bars": null,
+      "fvg_selection": null
+    },
+    "incentive": {
+      "enabled": null,
+      "range_low": null,
+      "premium_fraction": null,
+      "poi_must_be_in_premium": null,
+      "entry_must_be_in_premium": null
+    },
+    "invalidation_rules": null,
+    "enabling_events": {
+      "sequence": null,
+      "timeframe": null,
+      "sweep_mode": null,
+      "mitigation_mode": null,
+      "mitigation_fraction": null
+    }
+  },
+  "m15": {
+    "window_max_bars": null,
+    "swing_left": null,
+    "swing_right": null,
+    "tie_rule": null,
+    "confirmation": {
+      "type": null,
+      "label": null,
+      "break_source": null,
+      "reference_swing": null
+    },
+    "leg_high": null,
+    "entry": {
+      "type": null,
+      "zone_type": null,
+      "ob_zone": null,
+      "zone_level": null,
+      "expiry_bars": null
+    }
+  },
+  "risk": {
+    "initial_equity": null,
+    "sizing_mode": null,
+    "risk_percent": null,
+    "fixed_quantity": null,
+    "point_value": null,
+    "quantity_step": null,
+    "stop_loss": {
+      "type": null,
+      "buffer": null,
+      "distance": null
+    },
+    "take_profit": {
+      "type": null,
+      "value": null
+    }
+  },
+  "costs": {
+    "price_basis": null,
+    "spread": null,
+    "slippage": null,
+    "commission_per_unit_per_side": null
+  },
+  "execution": {
+    "same_bar_sl_tp_policy": null,
+    "max_open_trades": null,
+    "one_signal_per_setup": null,
+    "after_window_expiry": null
+  },
+  "logging": {
+    "signal_log_mode": "changes"
+  }
+}

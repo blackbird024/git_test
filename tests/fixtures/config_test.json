@@ -1,0 +1,110 @@
+{
+  "_comentario": "VALORES SOLO PARA PRUEBAS AUTOMATIZADAS con datos sintéticos. NO son parámetros autorizados ni recomendaciones de la estrategia.",
+  "data": {
+    "timestamp_refers_to": "open",
+    "h4_source": "resample",
+    "h4_resample_offset_minutes": 0
+  },
+  "h4": {
+    "structure": {
+      "swing_left": 1,
+      "swing_right": 1,
+      "tie_rule": "strict",
+      "break_source": "close",
+      "min_consecutive_bearish_breaks": 1,
+      "bullish_break_reference": "valid_high"
+    },
+    "required_components": [
+      "valid_high",
+      "idm",
+      "poi"
+    ],
+    "valid_high": {
+      "method": "highest_high_of_leg"
+    },
+    "idm": {
+      "method": "last_internal_swing_high_between_valid_high_and_bos",
+      "swing_left": 1,
+      "swing_right": 1,
+      "tie_rule": "strict"
+    },
+    "poi": {
+      "type": "order_block",
+      "ob_zone": "high_low",
+      "ob_lookback_bars": 5,
+      "fvg_selection": null
+    },
+    "incentive": {
+      "enabled": false,
+      "range_low": null,
+      "premium_fraction": null,
+      "poi_must_be_in_premium": null,
+      "entry_must_be_in_premium": null
+    },
+    "invalidation_rules": [
+      "close_above_valid_high"
+    ],
+    "enabling_events": {
+      "sequence": [
+        "idm_sweep",
+        "poi_touch"
+      ],
+      "timeframe": "M15",
+      "sweep_mode": "wick_above",
+      "mitigation_mode": null,
+      "mitigation_fraction": null
+    }
+  },
+  "m15": {
+    "window_max_bars": 64,
+    "swing_left": 2,
+    "swing_right": 2,
+    "tie_rule": "strict",
+    "confirmation": {
+      "type": "structure_break_down",
+      "label": "TEST_BREAK",
+      "break_source": "close",
+      "reference_swing": "most_recent_unbroken_swing_low"
+    },
+    "leg_high": "highest_high_from_event_bar",
+    "entry": {
+      "type": "market_next_open",
+      "zone_type": null,
+      "ob_zone": null,
+      "zone_level": null,
+      "expiry_bars": null
+    }
+  },
+  "risk": {
+    "initial_equity": 10000,
+    "sizing_mode": "percent_equity",
+    "risk_percent": 1,
+    "fixed_quantity": null,
+    "point_value": 1,
+    "quantity_step": 0,
+    "stop_loss": {
+      "type": "m15_leg_high",
+      "buffer": 0,
+      "distance": null
+    },
+    "take_profit": {
+      "type": "rr_multiple",
+      "value": 2
+    }
+  },
+  "costs": {
+    "price_basis": "bid",
+    "spread": 0,
+    "slippage": 0,
+    "commission_per_unit_per_side": 0
+  },
+  "execution": {
+    "same_bar_sl_tp_policy": "sl_first",
+    "max_open_trades": 1,
+    "one_signal_per_setup": true,
+    "after_window_expiry": "consume_setup"
+  },
+  "logging": {
+    "signal_log_mode": "changes"
+  }
+}
