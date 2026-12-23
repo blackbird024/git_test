@@ -7,6 +7,7 @@
 //  Diseño: tema oscuro/claro, modo compacto, revisiones marcadas, sesión sombreada y resultado del día.
 //  Las bandas se dibujan en tramos horizontales de media hora: el nivel que cuenta en la siguiente revisión.
 //  Comprobado en el laboratorio (run_ruido_indicador_check.py): misma lógica que el backtest NQ 2018-2026.
+//  DEFINITIVO: stop 50 · objetivo 100 · solo OCO · entradas 16:00-19:00 España (después la OCO sigue hasta las 21:55).
 //  Revisión cada 30 min o cada hora; salida por banda o solo OCO. Alertas: crea UNA alerta «Ruido NY» → «Cualquier llamada a alert()».
 //  Estadísticas: «Backtest 2018-2026» = 9 años del laboratorio para stop 50 o 75 con objetivo 100 (escalado a los contratos);
 //                «Historial del gráfico» = operaciones que el escáner marca en lo que TradingView tiene cargado.
@@ -20,6 +21,7 @@ stopPts   = input.float(50, "Stop (puntos)", minval = 1, group = g1)
 objPts    = input.float(100, "Objetivo (puntos, 0 = sin objetivo)", minval = 0, group = g1)
 usarMedia = input.bool(true, "Salir también si cruza la media del día", group = g1)
 salBanda  = input.bool(false, "Salir si vuelve a la zona (desmarcado: solo OCO stop / objetivo)", group = g1)
+ultEnt    = input.string("19:00 España (13:00 NY)", "Última entrada (después solo la OCO hasta el cierre)", options = ["19:00 España (13:00 NY)", "21:30 (todo el día)"], group = g1)
 revisar   = input.string("Cada 30 min", "Revisar la banda", options = ["Cada 30 min", "Cada hora (y media: 16:30, 17:30…)", "Cada hora (en punto: 16:00, 17:00…)"], group = g1)
 g2 = "Cuenta"
 contratos = input.int(2, "Contratos (MNQ)", minval = 1, group = g2)
@@ -43,6 +45,7 @@ paso   = revisar == "Cada 30 min" ? 30 : 60
 fase   = revisar == "Cada 30 min" ? 570 : revisar == "Cada hora (en punto: 16:00, 17:00…)" ? 600 : 630
 primer = fase == 570 ? 600 : fase
 ultimo = primer + paso * int((930 - primer) / paso)
+limEnt = ultEnt == "19:00 España (13:00 NY)" ? 780 : 930
 esChk(int m) => m >= primer and m <= ultimo and (m - fase) % paso == 0
 
 // ── Paleta
@@ -186,11 +189,11 @@ if tfOk and inRth and pos != 0
 
 isCheck = tfOk and inRth and not na(ub) and esChk(endMin)
 if isCheck and barstate.isconfirmed
-    bool sale = salBanda and ((pos == 1 and close < (usarMedia ? math.max(ub, media) : ub)) or (pos == -1 and close > (usarMedia ? math.min(lb, media) : lb)))
+    bool sale = salBanda and endMin <= limEnt and ((pos == 1 and close < (usarMedia ? math.max(ub, media) : ub)) or (pos == -1 and close > (usarMedia ? math.min(lb, media) : lb)))
     if sale
         cerrarPos("SALIDA", close)
         pos := 0
-    if pos == 0 and (close > ub or close < lb)
+    if pos == 0 and endMin <= limEnt and (close > ub or close < lb)
         pos    := close > ub ? 1 : -1
         ent    := close
         tEnt   := time
@@ -344,11 +347,14 @@ if barstate.islast and verEsc and not compacto and fuente == "Backtest 2018-2026
         fila(tE, 11, "Días extremos (>2σ)", c75 ? "56 de 1.272" : "62 de 1.272", C_TEXTO)
         fila(tE, 12, "Años / meses positivos", c75 ? "8 de 9 · 72 de 108" : "8 de 9 · 70 de 108", C_VERDE)
         fila(tE, 13, c75 ? "LucidFlex 50K (1 MNQ)" : "APEX 50K (2→1 MNQ)", c75 ? "aprueba 68 % · pierde 0 %" : "aprueba 79-81 % · pierde 3-6 %", C_TEXTO)
-        if not (paso == 30 and salBanda)
+        if not (paso == 30 and salBanda and limEnt == 930)
             // Laboratorio, stop 50 / objetivo 100, por MNQ: [ganancia 2018-2026, peor caída]
             float gA = 0.0
             float dA = 0.0
-            if paso == 30
+            if paso == 30 and limEnt == 780
+                gA := salBanda ? 25209.0 : 27312.0
+                dA := salBanda ? -2080.0 : -1784.0
+            else if paso == 30
                 gA := 32210.0
                 dA := -2170.0
             else if fase == 630
@@ -359,6 +365,8 @@ if barstate.islast and verEsc and not compacto and fuente == "Backtest 2018-2026
                 dA := salBanda ? -2554.0 : -2470.0
             fila(tE, 14, "Ojo: tablas = cada 30 min con banda", "tu configuración abajo", color.orange)
             fila(tE, 15, "Tu configuración (50/100)", c50 ? usdTxt(gA * contratos) + " · peor caída " + usdTxt(dA * contratos) : "sin datos (usa stop 50)", c50 ? C_TEXTO : color.orange)
+            if c50 and paso == 30 and limEnt == 780 and not salBanda
+                fila(tE, 16, "APEX 50K (2→1 MNQ) · Lucid 50K (1 MNQ)", "aprueba 81 % · 67 % · pierde 0 %", C_VERDE)
 
 if barstate.islast and verEsc and not compacto and fuente == "Historial del gráfico"
     int n = resU.size()
