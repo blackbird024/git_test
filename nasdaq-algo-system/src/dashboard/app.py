@@ -20,9 +20,35 @@ st.title("NASDAQ ALGO SYSTEM · MNQ")
 st.caption("Estrategia activa: NOISE BAND MOMENTUM (σ por hora del día · revisiones cada 30 min · última entrada 13:00 ET · 50/100). "
            "Validada fuera de muestra con PF ≈ 1,2 (fase 8). No ejecuta órdenes reales.")
 
+import json                                                        # noqa: E402
+from datetime import datetime, timezone                           # noqa: E402
+LIVE = ROOT / "data/live_state.json"
+vivo = json.loads(LIVE.read_text()) if LIVE.exists() else None
+edad = (datetime.now(timezone.utc) - datetime.fromisoformat(vivo["actualizado_utc"])).total_seconds() / 60 if vivo else None
 c1, c2, c3, c4 = st.columns(4)
-c1.metric("Datos en vivo", "NO CONECTADO"); c2.metric("Operaciones reales", "0 (desactivado)")
-c3.metric("Modo del panel", "REPRODUCCIÓN HISTÓRICA"); c4.metric("Telegram", "solo en vivo")
+c1.metric("Datos en vivo (TradingView)", "CONECTADO" if edad is not None and edad < 10 else "NO CONECTADO",
+          None if edad is None else f"última vela hace {edad:.0f} min")
+c2.metric("Operaciones reales", "0 (desactivado)")
+c3.metric("Telegram", "solo señales en vivo"); c4.metric("Estrategia", "Banda de ruido")
+
+st.header("EN VIVO · TradingView (señales simuladas, no son órdenes)")
+if vivo:
+    pos = vivo["posicion"]; uv = vivo.get("ultima_vela", {})
+    st.subheader("🟢 LARGO VÁLIDO" if pos == 1 else "🔴 CORTO VÁLIDO" if pos == -1 else "⚪ NO TRADE")
+    a, b, c, d, e = st.columns(5)
+    a.metric("Última vela 5 min", uv.get("ts_ny", "—")); b.metric("Cierre", f"{uv.get('c', 0):,.2f}")
+    c.metric("Banda sup. / inf.", f"{uv.get('ub', 0):,.2f} / {uv.get('lb', 0):,.2f}")
+    d.metric("Entrada / SL / TP", "—" if not pos else f"{vivo['entrada']:,.2f} / {vivo['stop']:,.2f} / {vivo['objetivo']:,.2f}")
+    e.metric("Riesgo del día", "OK" if vivo["riesgo_ok"] else f"BLOQUEADO: {vivo['motivo_bloqueo']}")
+    a, b, c = st.columns(3)
+    a.metric("P&L del día (simulado)", f"{vivo['pnl_dia']:+,.0f} $"); b.metric("Operaciones hoy", vivo["ops_dia"])
+    c.metric("Saldo simulado", f"{vivo['saldo']:,.0f} $")
+    with sqlite3.connect(ROOT / "data/journal.sqlite") as cx:
+        tv = pd.read_sql("SELECT * FROM operaciones WHERE modo='EN_VIVO' ORDER BY id DESC LIMIT 50", cx)
+    st.dataframe(tv, width='stretch')
+else:
+    st.info("Aún no ha llegado ninguna vela del webhook de TradingView (python main.py webhook).")
+st.header("REPRODUCCIÓN HISTÓRICA")
 
 
 @st.cache_data

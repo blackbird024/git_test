@@ -40,6 +40,9 @@ tam       = input.string("Pequeño", "Tamaño del texto", options = ["Diminuto",
 tema      = input.string("Oscuro", "Tema de los paneles", options = ["Oscuro", "Claro"], group = g3)
 modo      = input.string("Completo", "Paneles", options = ["Completo", "Compacto"], group = g3)
 verSesion = input.bool(true, "Sombrear la sesión de NY y marcar las revisiones", group = g3)
+g4 = "Webhook (panel en Python)"
+enviarJSON = input.bool(false, "Enviar cada vela de 5 min por webhook (JSON)", group = g4)
+secreto    = input.string("", "Clave del webhook (la misma que WEBHOOK_SECRET)", group = g4)
 
 paso   = revisar == "Cada 30 min" ? 30 : 60
 fase   = revisar == "Cada 30 min" ? 570 : revisar == "Cada hora (en punto: 16:00, 17:00…)" ? 600 : 630
@@ -222,6 +225,15 @@ if verDia and tfOk and inRth and endMin == 960 and barstate.isconfirmed and cuen
 if newDay
     pos := 0
     cuenta.set(2, 0.0)
+
+// ── Webhook: cada vela de 5 min de la sesión, con las bandas calculadas aquí (el panel no necesita historial)
+if enviarJSON and tfOk and tfm == 5 and inRth and barstate.isconfirmed and not na(ub)
+    string js = "{\"s\":\"" + secreto + "\",\"type\":\"bar\",\"sym\":\"" + syminfo.ticker + "\",\"t\":" + str.tostring(time_close) +
+         ",\"end\":" + str.tostring(endMin) + ",\"o\":" + str.tostring(open) + ",\"h\":" + str.tostring(high) +
+         ",\"l\":" + str.tostring(low) + ",\"c\":" + str.tostring(close) + ",\"v\":" + str.tostring(volume) +
+         ",\"ub\":" + str.tostring(ub) + ",\"lb\":" + str.tostring(lb) + ",\"media\":" + str.tostring(media) +
+         ",\"chk\":" + (isCheck ? "true" : "false") + ",\"lim\":" + str.tostring(limEnt) + ",\"fin\":" + str.tostring(finMin) + "}"
+    alert(js, alert.freq_once_per_bar_close)
 
 // ── Utilidades de tabla
 celda(table tb, int c, int f, string txt, color tx, color bg) =>

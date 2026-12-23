@@ -3,6 +3,7 @@
   python main.py validate [--symbol NQ]   → carga, valida y guarda parquet + informe de datos
   python main.py paper --desde 2025-01-01 → reproduce sesiones históricas en PAPEL (diario; alertas solo en el registro)
   python main.py dashboard                → panel Streamlit
+  python main.py webhook --port 8080      → receptor de TradingView (necesita WEBHOOK_SECRET)
 """
 from __future__ import annotations
 
@@ -55,11 +56,16 @@ if __name__ == "__main__":
     pp = sp.add_parser("paper")
     pp.add_argument("--desde", default="2025-01-01")
     sp.add_parser("dashboard")
+    w = sp.add_parser("webhook")
+    w.add_argument("--port", type=int, default=8080)
     a = ap.parse_args()
     if a.cmd == "validate":
         cmd_validate(a.symbol)
     elif a.cmd == "paper":
         cmd_paper(a.desde)
+    elif a.cmd == "webhook":
+        from src.live.webhook import serve
+        serve(a.port)
     elif a.cmd == "dashboard":
         import subprocess
         subprocess.run(["streamlit", "run", str(ROOT / "src/dashboard/app.py")])
