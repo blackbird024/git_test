@@ -54,8 +54,6 @@ bool Preparar(long hoy)
    ArraySetAsSeries(r, false);
    int n = CopyRates(_Symbol, PERIOD_M5, 0, 12000, r);
    if(n < 2000) { Print("Pocas velas de 5 min en el historial: ", n); return false; }
-   double sum[78]; ArrayInitialize(sum, 0);
-   int used = 0;
    double tmp[78]; int cnt = 0; long cur = -1; double op = 0; double lastClose = 0; bool haveToday = false;
    // recorrido de los días de atrás hacia delante, guardando los perfiles completos en una lista
    double prof[]; ArrayResize(prof, 0);
