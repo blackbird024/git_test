@@ -1,0 +1,108 @@
+//@version=6
+// Zona de ruido NY con stop de protección · ESTRATEGIA (se ve en el Probador de estrategias).
+// Mismas reglas que laboratorio/run_ruido_stop.py (stop 50 pts), basadas en "Beat the Market" (Zarattini, Aziz, Barbon 2024).
+// Backtest NQ 2018-2026, 1 MNQ, costes incluidos: +9 / +16 / +10 $ por operación en 2018-21 / 2022-24 / 2025-26,
+// +29 $ en oct-dic 2026 (datos nuevos), 8 de 9 años positivos, peor racha −1.928 $, peor operación −102 $.
+//
+//   1. Ruido de cada vela de 5 min = movimiento medio desde la apertura (%) a esa hora en los últimos 14 días completos.
+//   2. Banda superior = max(apertura, cierre de ayer) × (1 + ruido); inferior = min(...) × (1 − ruido).
+//   3. Al cierre de cada media hora (10:00 … 15:30 NY = 16:00 … 21:30 Italia):
+//        largo y cierre < max(banda superior, media del día) → sale;  corto y cierre > min(banda inferior, media) → sale.
+//        sin posición: cierre > banda superior → COMPRA;  cierre < banda inferior → VENTA.  (Ejecución en la vela siguiente.)
+//   4. Stop de protección a 50 puntos de la entrada.  5. Lo que siga abierto se cierra a las 15:55 NY (21:55 Italia).
+// Usar en MNQ1! o NQ1!, gráfico de 5 minutos. "Media del día" = media acumulada de (máx+mín+cierre)/3 de las velas de 5 min.
+strategy("Zona de ruido NY · stop 50", "Ruido NY S50", overlay = true, default_qty_type = strategy.fixed, default_qty_value = 1,
+         commission_type = strategy.commission.cash_per_contract, commission_value = 0.75, slippage = 2,
+         process_orders_on_close = false, max_labels_count = 500)
+
+TZ = "America/New_York"
+
+lookback = input.int(14, "Días para medir el ruido", minval = 5)
+stopPts  = input.float(50, "Stop de protección (puntos)", minval = 0, tooltip = "0 = sin stop. Backtest: 50 da la menor racha de pérdidas")
+usarMedia = input.bool(true, "Salir también si cruza la media del día", tooltip = "Así está el backtest del laboratorio")
+showFill = input.bool(true, "Sombrear la zona de ruido")
+
+tfOk   = timeframe.isminutes and timeframe.multiplier == 5
+nCols  = 78
+inRth  = not na(time(timeframe.period, "0930-1600", TZ))
+mins   = hour(time, TZ) * 60 + minute(time, TZ)
+endMin = mins + 5
+newDay = inRth and not inRth[1]
+k      = int(math.floor((mins - 570) / 5))
+
+var matrix<float> hist = matrix.new<float>(lookback, nCols, na)
+var array<float> today = array.new<float>(nCols, na)
+var int   slot = 0
+var int   filled = 0
+var int   barsToday = 0
+var float dayOpen = na
+var float prevClose = na
+var float lastRth = na
+var float sumTyp = 0.0
+
+if tfOk and newDay
+    if barsToday == nCols
+        for c = 0 to nCols - 1
+            hist.set(slot, c, today.get(c))
+        slot   := (slot + 1) % lookback
+        filled := math.min(filled + 1, lookback)
+    today.fill(na)
+    barsToday := 0
+    prevClose := lastRth
+    dayOpen   := open
+    sumTyp    := 0.0
+
+float ub = na
+float lb = na
+float media = na
+if tfOk and inRth and k >= 0 and k < nCols
+    today.set(k, math.abs(close / dayOpen - 1))
+    barsToday += 1
+    lastRth := close
+    sumTyp  += hlc3
+    media   := sumTyp / barsToday
+    if filled >= lookback and not na(prevClose)
+        float s = 0.0
+        int   n = 0
+        for r = 0 to lookback - 1
+            v = hist.get(r, k)
+            if not na(v)
+                s += v
+                n += 1
+        sigma = n > 0 ? s / n : na
+        ub := math.max(dayOpen, prevClose) * (1 + sigma)
+        lb := math.min(dayOpen, prevClose) * (1 - sigma)
+
+pU = plot(ub, "Banda superior", color.teal, 2, plot.style_linebr)
+pL = plot(lb, "Banda inferior", color.red, 2, plot.style_linebr)
+plot(usarMedia ? media : na, "Media del día", color.new(color.gray, 30), 1, plot.style_linebr)
+fill(pU, pL, showFill ? color.new(color.gray, 90) : na, "Zona de ruido")
+
+// ── decisiones al cierre de cada media hora (velas que terminan a las 10:00 … 15:30 NY)
+isCheck = tfOk and inRth and not na(ub) and (endMin - 570) % 30 == 0 and endMin >= 600 and endMin <= 930
+isLast  = tfOk and inRth and endMin == 955
+pos     = int(math.sign(strategy.position_size))
+
+if isCheck
+    float salL = usarMedia ? math.max(ub, media) : ub
+    float salC = usarMedia ? math.min(lb, media) : lb
+    bool sale  = (pos == 1 and close < salL) or (pos == -1 and close > salC)
+    int libre  = sale ? 0 : pos
+    if libre == 0 and close > ub
+        strategy.entry("Largo", strategy.long, alert_message = "COMPRA 1 MNQ · stop " + str.tostring(stopPts) + " pts")
+    else if libre == 0 and close < lb
+        strategy.entry("Corto", strategy.short, alert_message = "VENTA 1 MNQ · stop " + str.tostring(stopPts) + " pts")
+    else if sale
+        strategy.close_all(comment = "Vuelve a la zona", alert_message = "SALIR: vuelve a la zona de ruido")
+
+if stopPts > 0
+    strategy.exit("SL L", from_entry = "Largo", loss = stopPts / syminfo.mintick, comment = "Stop", alert_message = "STOP del largo")
+    strategy.exit("SL C", from_entry = "Corto", loss = stopPts / syminfo.mintick, comment = "Stop", alert_message = "STOP del corto")
+
+if isLast and pos != 0
+    strategy.close_all(comment = "15:55 NY", alert_message = "CERRAR: fin de sesión 15:55 NY")
+
+// ── aviso de temporalidad
+var table info = table.new(position.top_right, 1, 1, bgcolor = color.new(color.black, 20))
+if barstate.islast and not tfOk
+    info.cell(0, 0, "⚠️ Usa un gráfico de 5 minutos", text_color = color.orange)
