@@ -19,11 +19,11 @@ lookback  = input.int(14, "Días para medir el ruido", minval = 5, group = g1)
 stopPts   = input.float(50, "Stop (puntos)", minval = 1, group = g1)
 objPts    = input.float(100, "Objetivo (puntos, 0 = sin objetivo)", minval = 0, group = g1)
 usarMedia = input.bool(true, "Salir también si cruza la media del día", group = g1)
-salBanda  = input.bool(true, "Salir si vuelve a la zona (desmarcado: solo OCO stop / objetivo)", group = g1)
+salBanda  = input.bool(false, "Salir si vuelve a la zona (desmarcado: solo OCO stop / objetivo)", group = g1)
 revisar   = input.string("Cada 30 min", "Revisar la banda", options = ["Cada 30 min", "Cada hora (y media: 16:30, 17:30…)", "Cada hora (en punto: 16:00, 17:00…)"], group = g1)
 g2 = "Cuenta"
 contratos = input.int(2, "Contratos (MNQ)", minval = 1, group = g2)
-bajaSi    = input.float(1000, "Mitad de contratos si el saldo cae ($ desde el máximo, 0 = nunca)", minval = 0, group = g2)
+bajaSi    = input.float(750, "Mitad de contratos si el saldo cae ($ desde el máximo, 0 = nunca)", minval = 0, group = g2)
 capIni    = input.float(50000, "Capital inicial", group = g2)
 costePts  = input.float(1.75, "Costes por operación (puntos)", minval = 0, group = g2)
 g3 = "Paneles"
