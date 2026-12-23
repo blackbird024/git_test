@@ -4,6 +4,7 @@
 //  Reglas del laboratorio (Zarattini, Aziz y Barbon 2024): ruido de 14 días por vela de 5 min; al cierre de cada media
 //  hora (16:00 … 21:30 Italia/España) cierre fuera de la banda → entrada a favor; sale si vuelve a la zona o cruza la
 //  media del día; stop 50 · objetivo 100 (1:2); cierre a las 21:55. Reentradas permitidas, una posición a la vez.
+//  Las bandas se dibujan en tramos horizontales de media hora: el nivel que cuenta en la siguiente revisión.
 //  Comprobado en el laboratorio (run_ruido_indicador_check.py): misma lógica que el backtest NQ 2018-2026.
 //  Estadísticas: «Backtest 2018-2026» = 9 años del laboratorio (2 MNQ fijos, costes incluidos);
 //                «Historial del gráfico» = operaciones que el escáner marca en lo que TradingView tiene cargado.
@@ -93,8 +94,18 @@ if tfOk and inRth and k >= 0 and k < nCols
         ub := math.max(dayOpen, prevClose) * (1 + sig.get(k))
         lb := math.min(dayOpen, prevClose) * (1 - sig.get(k))
 
-pU = plot(ub, "Banda superior", color.new(C_VERDE, 10), 2, plot.style_linebr)
-pL = plot(lb, "Banda inferior", color.new(C_ROJO, 10), 2, plot.style_linebr)
+// Bandas en tramos horizontales: en cada media hora se dibuja el nivel con el que se decidirá al cierre de esa media hora
+float ubH = na
+float lbH = na
+if tfOk and inRth and filled >= lookback and not na(prevClose) and endMin <= 930
+    int mChk = 570 + 30 * int(math.ceil((endMin - 570) / 30.0))
+    mChk := math.max(600, math.min(930, mChk))
+    int kChk = int((mChk - 570) / 5) - 1
+    if not na(sig.get(kChk))
+        ubH := math.max(dayOpen, prevClose) * (1 + sig.get(kChk))
+        lbH := math.min(dayOpen, prevClose) * (1 - sig.get(kChk))
+pU = plot(ubH, "Banda superior", color.new(C_VERDE, 10), 2, plot.style_steplinebr)
+pL = plot(lbH, "Banda inferior", color.new(C_ROJO, 10), 2, plot.style_steplinebr)
 pM = plot(usarMedia ? media : na, "Media del día", color.new(C_TENUE, 20), 1, plot.style_linebr)
 fill(pU, pM, color.new(C_VERDE, 94), "Zona superior")
 fill(pM, pL, color.new(C_ROJO, 94), "Zona inferior")
