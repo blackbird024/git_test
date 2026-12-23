@@ -3,3 +3,4 @@ data/historical/
 logs/
 __pycache__/
 .pytest_cache/
+research/cache/
