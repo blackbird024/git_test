@@ -1,6 +1,6 @@
 //@version=6
 // ═══════════════════════════════════════════════════════════════════════════════════════════════════
-//  ZONA DE RUIDO NY · ESCÁNER EN VIVO  (MNQ1!, gráfico de 5 minutos)
+//  ZONA DE RUIDO NY · ESCÁNER EN VIVO  (MNQ1!, gráfico de 1, 3, 5, 15 o 30 minutos; validado en 5 minutos)
 //  Reglas del laboratorio (Zarattini, Aziz y Barbon 2024): ruido de 14 días por vela de 5 min; al cierre de cada media
 //  hora (16:00 … 21:30 Italia/España) cierre fuera de la banda → entrada a favor; sale si vuelve a la zona o cruza la
 //  media del día; stop 50 · objetivo 100 (1:2); cierre a las 21:55. Reentradas permitidas, una posición a la vez.
@@ -59,13 +59,16 @@ compacto = modo == "Compacto"
 txtSize = tam == "Diminuto" ? size.tiny : tam == "Normal" ? size.normal : size.small
 
 // ── Bandas de ruido
-tfOk   = timeframe.isminutes and timeframe.multiplier == 5
-nCols  = 78
+// Funciona en 1, 3, 5, 15 y 30 min: los cierres de las revisiones (10:00, 10:30…) son los mismos en todas
+tfm    = timeframe.multiplier
+tfOk   = timeframe.isminutes and 30 % tfm == 0
+nCols  = int(390 / math.max(tfm, 1))
+finMin = tfm <= 5 ? 955 : 960
 inRth  = not na(time(timeframe.period, "0930-1600", TZ))
 mins   = hour(time, TZ) * 60 + minute(time, TZ)
-endMin = mins + 5
+endMin = mins + tfm
 newDay = inRth and not inRth[1]
-k      = int(math.floor((mins - 570) / 5))
+k      = int(math.floor((mins - 570) / math.max(tfm, 1)))
 
 var matrix<float> hist = matrix.new<float>(lookback, nCols, na)
 var array<float> today = array.new<float>(nCols, na)
@@ -119,7 +122,7 @@ float lbH = na
 if tfOk and inRth and filled >= lookback and not na(prevClose) and endMin <= ultimo
     int mChk = fase + paso * int(math.ceil((endMin - fase) / paso))
     mChk := math.max(primer, math.min(ultimo, mChk))
-    int kChk = int((mChk - 570) / 5) - 1
+    int kChk = int((mChk - 570) / tfm) - 1
     if not na(sig.get(kChk))
         ubH := math.max(dayOpen, prevClose) * (1 + sig.get(kChk))
         lbH := math.min(dayOpen, prevClose) * (1 - sig.get(kChk))
@@ -205,7 +208,7 @@ if isCheck and barstate.isconfirmed
                       tooltip = (pos == 1 ? "LONG " : "SHORT ") + str.tostring(qtyEnt) + " MNQ · entrada " + fmt(ent) + " · SL " + fmt(sl) + " · TP " + fmt(tp))
         alert("Ruido NY · " + (pos == 1 ? "COMPRA " : "VENTA ") + str.tostring(qtyEnt) + " MNQ a mercado ~" + fmt(ent) + " · OCO: SL " + fmt(sl) + (objPts > 0 ? " · TP " + fmt(tp) : "") + " (" + str.tostring(stopPts, "#") + "/" + str.tostring(objPts, "#") + " pts)", alert.freq_once_per_bar_close)
 
-if tfOk and inRth and endMin == 955 and pos != 0 and barstate.isconfirmed
+if tfOk and inRth and endMin == finMin and pos != 0 and barstate.isconfirmed
     cerrarPos("CIERRE", close)
     pos := 0
 // Resumen del día al cierre de la sesión
@@ -232,7 +235,7 @@ var table tB = table.new(position.top_right, 3, 18, bgcolor = C_FONDO, frame_col
 if barstate.islast and verBandas
     table.clear(tB, 0, 0, 2, 17)
     if not tfOk
-        celda(tB, 0, 0, "Usa un gráfico de 5 minutos", color.orange, C_FONDO)
+        celda(tB, 0, 0, "Usa un gráfico de 1, 3, 5, 15 o 30 minutos", color.orange, C_FONDO)
     else if filled < lookback or na(dayOpen) or na(prevClose)
         celda(tB, 0, 0, "Calentando " + str.tostring(filled) + "/" + str.tostring(lookback) + " días", C_TEXTO, C_FONDO)
     else
@@ -252,7 +255,7 @@ if barstate.islast and verBandas
             int m  = 600 + 30 * i
             if not esChk(m)
                 continue
-            int kk = int((m - 570) / 5) - 1
+            int kk = int((m - 570) / tfm) - 1
             int ts = timestamp(TZ, y, mo, d, int(m / 60), m % 60)
             bool pasada = inRth and endMin > m
             bool proxima = inRth and not pasada and not yaProx
