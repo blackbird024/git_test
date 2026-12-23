@@ -12,7 +12,7 @@ DB = Path(__file__).resolve().parents[1] / "data" / "journal.sqlite"
 
 def conn(path: Path = DB) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
-    c = sqlite3.connect(path)
+    c = sqlite3.connect(path, check_same_thread=False)   # el receptor usa hilos; las escrituras van con un candado
     c.executescript("""
     CREATE TABLE IF NOT EXISTS senales (id TEXT PRIMARY KEY, modo TEXT, ts_ny TEXT, json TEXT);
     CREATE TABLE IF NOT EXISTS operaciones (id INTEGER PRIMARY KEY AUTOINCREMENT, modo TEXT, sesion TEXT, ts_in TEXT,
