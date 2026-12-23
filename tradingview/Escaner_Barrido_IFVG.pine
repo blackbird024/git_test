@@ -1,0 +1,314 @@
+//@version=6
+// Escáner Barrido + IFVG · versión simple de la estrategia de Martino.
+// 1) Niveles: máximo/mínimo de ayer + Asia (para la mañana) o Londres (para NY).
+// 2) El precio barre un nivel dentro de la ventana y vuelve dentro.
+// 3) Entrada al cierre de la vela que invierte el último FVG en contra (IFVG). Stop tras la mecha del barrido.
+//    Objetivo a R fijo. Una operación por ventana. Si no toca TP ni SL, se cierra a la hora de cierre forzado.
+// Pensado para gráficos de 5 min. Las estadísticas solo cubren el historial que TradingView tiene cargado.
+indicator("Escáner Barrido + IFVG", shorttitle = "Escáner", overlay = true, max_boxes_count = 500, max_labels_count = 500)
+
+const string TZNY = "America/New_York"
+const string TZIT = "Europe/Rome"
+
+// ── Configuración ───────────────────────────────────────────────────────────────────────────────
+g1 = "Ventanas de entrada"
+usarMan   = input.bool(true, "Mañana (hora de Italia)", inline = "m", group = g1)
+ventMan   = input.session("0900-1100", "", inline = "m", group = g1)
+cierreMan = input.session("0900-1525", "Mañana: cierre forzado (hora de Italia)", group = g1)
+usarNY    = input.bool(true, "Nueva York (hora de NY)", inline = "n", group = g1)
+ventNY    = input.session("0930-1100", "", inline = "n", group = g1)
+cierreNY  = input.session("0930-1555", "NY: cierre forzado (hora de NY)", group = g1)
+
+g2 = "Rangos (hora de NY)"
+sesAsia = input.session("2000-2359", "Asia", group = g2)
+sesLon  = input.session("0200-0500", "Londres", group = g2)
+
+g3 = "Entrada y salida"
+rr      = input.float(2.0, "Objetivo (R)", minval = 0.5, step = 0.5, group = g3)
+margen  = input.int(2, "Margen del stop (ticks)", minval = 0, group = g3)
+edadFvg = input.int(12, "El FVG vale durante (velas)", minval = 1, group = g3)
+stopMax = input.float(0.0, "Stop máximo en puntos (0 = sin límite)", minval = 0, group = g3)
+
+g4 = "Estadísticas"
+capIni   = input.float(1000, "Capital inicial", group = g4)
+riesgo   = input.float(1.0, "Riesgo por operación (%)", step = 0.25, group = g4)
+verTabla = input.bool(true, "Mostrar tablas", group = g4)
+
+color VERDE = color.new(#26a69a, 0)
+color ROJO  = color.new(#ef5350, 0)
+color GRIS  = color.new(color.gray, 0)
+
+// ── Utilidades ──────────────────────────────────────────────────────────────────────────────────
+enSes(string s, string tz) => not na(time(timeframe.period, s + ":1234567", tz))
+enSesLV(string s, string tz) => not na(time(timeframe.period, s + ":23456", tz))
+
+rango(bool dentro) =>
+    var float h = na
+    var float l = na
+    var float hf = na
+    var float lf = na
+    if dentro and not dentro[1]
+        h := high
+        l := low
+    else if dentro
+        h := math.max(h, high)
+        l := math.min(l, low)
+    if not dentro and dentro[1]
+        hf := h
+        lf := l
+    [hf, lf]
+
+// ── Niveles ─────────────────────────────────────────────────────────────────────────────────────
+pdh = request.security(syminfo.tickerid, "D", high[1], lookahead = barmerge.lookahead_on)
+pdl = request.security(syminfo.tickerid, "D", low[1], lookahead = barmerge.lookahead_on)
+[asiaH, asiaL] = rango(enSes(sesAsia, TZNY))
+[lonH, lonL]   = rango(enSes(sesLon, TZNY))
+
+// ── Último FVG de cada lado ─────────────────────────────────────────────────────────────────────
+var float fvgAlcBase  = na   // base de un FVG alcista: si se cierra por debajo, IFVG bajista
+var int   fvgAlcBar   = na
+var float fvgBajTecho = na   // techo de un FVG bajista: si se cierra por encima, IFVG alcista
+var int   fvgBajBar   = na
+if low > high[2]
+    fvgAlcBase := high[2]
+    fvgAlcBar  := bar_index
+if high < low[2]
+    fvgBajTecho := low[2]
+    fvgBajBar   := bar_index
+
+var array<float> resR  = array.new<float>()
+var array<int>   resT  = array.new<int>()
+
+// ── Motor de una ventana ────────────────────────────────────────────────────────────────────────
+procesar(bool enV, bool enC, float h1, float l1, float h2, float l2, string nom, array<float> rA, array<int> tA) =>
+    var int   estado = 2      // 0 buscando · 1 en operación · 2 terminado
+    var float vh1 = na
+    var float vh2 = na
+    var float vl1 = na
+    var float vl2 = na
+    var float nivH = na
+    var float extH = na
+    var float nivL = na
+    var float extL = na
+    var int   dir = 0
+    var float ent = na
+    var float sl = na
+    var float tp = na
+    var int   tEnt = 0
+    var box   bRojo = na
+    var box   bVerde = na
+    var label et = na
+
+    // 1) Operación abierta: ¿toca SL o TP? (si toca los dos en la misma vela, cuenta SL)
+    if estado == 1
+        box.set_right(bRojo, bar_index)
+        box.set_right(bVerde, bar_index)
+        float sal = na
+        string res = ""
+        if not enC
+            sal := open
+            res := "CIERRE"
+        else if dir == -1 and high >= sl
+            sal := sl
+            res := "SL"
+        else if dir == -1 and low <= tp
+            sal := tp
+            res := "TP"
+        else if dir == 1 and low <= sl
+            sal := sl
+            res := "SL"
+        else if dir == 1 and high >= tp
+            sal := tp
+            res := "TP"
+        if not na(sal)
+            float r = dir * (sal - ent) / math.abs(ent - sl)
+            rA.push(r)
+            tA.push(tEnt)
+            label.set_text(et, (dir == 1 ? "LONG " : "SHORT ") + nom + " " + res)
+            label.set_color(et, res == "TP" ? VERDE : res == "SL" ? ROJO : GRIS)
+            estado := 2
+
+    // 2) Empieza la ventana: solo valen los niveles que el precio aún no ha roto
+    if enV and not enV[1] and estado != 1
+        estado := 0
+        vh1 := open < h1 ? h1 : na
+        vh2 := open < h2 ? h2 : na
+        vl1 := open > l1 ? l1 : na
+        vl2 := open > l2 ? l2 : na
+        nivH := na
+        extH := na
+        nivL := na
+        extL := na
+
+    // 3) Barrido y entrada
+    if enV and estado == 0
+        if not na(vh1) and high > vh1
+            nivH := na(nivH) ? vh1 : math.max(nivH, vh1)
+        if not na(vh2) and high > vh2
+            nivH := na(nivH) ? vh2 : math.max(nivH, vh2)
+        if not na(vl1) and low < vl1
+            nivL := na(nivL) ? vl1 : math.min(nivL, vl1)
+        if not na(vl2) and low < vl2
+            nivL := na(nivL) ? vl2 : math.min(nivL, vl2)
+        if not na(nivH)
+            extH := na(extH) ? high : math.max(extH, high)
+        if not na(nivL)
+            extL := na(extL) ? low : math.min(extL, low)
+
+        float riesgoC = extH + margen * syminfo.mintick - close
+        float riesgoL = close - (extL - margen * syminfo.mintick)
+        bool corto = not na(nivH) and close < nivH and not na(fvgAlcBase) and close < fvgAlcBase and close[1] >= fvgAlcBase and bar_index - fvgAlcBar <= edadFvg and riesgoC > 0 and (stopMax == 0 or riesgoC <= stopMax)
+        bool largo = not na(nivL) and close > nivL and not na(fvgBajTecho) and close > fvgBajTecho and close[1] <= fvgBajTecho and bar_index - fvgBajBar <= edadFvg and riesgoL > 0 and (stopMax == 0 or riesgoL <= stopMax)
+
+        if corto or largo
+            dir   := corto ? -1 : 1
+            ent   := close
+            sl    := corto ? extH + margen * syminfo.mintick : extL - margen * syminfo.mintick
+            tp    := ent + dir * rr * math.abs(ent - sl)
+            tEnt  := time
+            estado := 1
+            bRojo  := box.new(bar_index, math.max(sl, ent), bar_index + 1, math.min(sl, ent), border_color = color.new(ROJO, 60), bgcolor = color.new(ROJO, 85))
+            bVerde := box.new(bar_index, math.max(tp, ent), bar_index + 1, math.min(tp, ent), border_color = color.new(VERDE, 60), bgcolor = color.new(VERDE, 85))
+            et := label.new(bar_index, math.max(sl, tp), (dir == 1 ? "LONG " : "SHORT ") + nom, style = label.style_label_down, color = GRIS, textcolor = color.white, size = size.small)
+            alert((dir == 1 ? "LONG " : "SHORT ") + nom + " · entrada " + str.tostring(ent, format.mintick) + " · SL " + str.tostring(sl, format.mintick) + " · TP " + str.tostring(tp, format.mintick), alert.freq_once_per_bar_close)
+    estado
+
+procesar(usarMan and enSesLV(ventMan, TZIT), enSesLV(cierreMan, TZIT), pdh, pdl, asiaH, asiaL, "LONDRES", resR, resT)
+procesar(usarNY and enSesLV(ventNY, TZNY), enSesLV(cierreNY, TZNY), pdh, pdl, lonH, lonL, "NY", resR, resT)
+
+// ── Tablas ──────────────────────────────────────────────────────────────────────────────────────
+var table tMes = table.new(position.bottom_left, 3, 20, bgcolor = color.new(color.black, 20), border_width = 1, border_color = color.new(color.gray, 70))
+var table tEst = table.new(position.top_right, 2, 16, bgcolor = color.new(color.black, 20), border_width = 1, border_color = color.new(color.gray, 70))
+
+celda(table t, int c, int f, string s, color col) =>
+    table.cell(t, c, f, s, text_color = col, text_size = size.small)
+
+signo(float x, string fmt) => (x >= 0 ? "+" : "") + str.tostring(x, fmt)
+
+if barstate.islast and verTabla
+    int n = resR.size()
+    if n == 0
+        celda(tEst, 0, 0, "Sin operaciones en el historial cargado", color.white)
+    else
+        array<string> meses = array.from("Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic")
+        float cap = capIni
+        float pico = capIni
+        float peorDD = 0.0
+        int racha = 0
+        int peorRacha = 0
+        float sumG = 0.0
+        float sumP = 0.0
+        int gan = 0
+        array<int>   mK  = array.new<int>()
+        array<int>   mN  = array.new<int>()
+        array<int>   mG  = array.new<int>()
+        array<float> mC0 = array.new<float>()
+        array<float> mC1 = array.new<float>()
+        array<int>   dK  = array.new<int>()
+        array<float> dR  = array.new<float>()
+        for i = 0 to n - 1
+            float r = resR.get(i)
+            int t = resT.get(i)
+            int mk = year(t, TZNY) * 100 + month(t, TZNY)
+            if mK.size() == 0 or mK.last() != mk
+                mK.push(mk)
+                mN.push(0)
+                mG.push(0)
+                mC0.push(cap)
+                mC1.push(cap)
+            int j = mK.size() - 1
+            cap := cap * (1 + r * riesgo / 100)
+            mN.set(j, mN.get(j) + 1)
+            if r > 0
+                mG.set(j, mG.get(j) + 1)
+                gan += 1
+                sumG += r
+                racha := 0
+            else
+                sumP -= r
+                racha += 1
+                peorRacha := math.max(peorRacha, racha)
+            mC1.set(j, cap)
+            pico := math.max(pico, cap)
+            peorDD := math.min(peorDD, cap / pico - 1)
+            int dk = year(t, TZNY) * 10000 + month(t, TZNY) * 100 + dayofmonth(t, TZNY)
+            if dK.size() == 0 or dK.last() != dk
+                dK.push(dk)
+                dR.push(r)
+            else
+                dR.set(dR.size() - 1, dR.last() + r)
+
+        // Tabla por meses (los 12 últimos)
+        celda(tMes, 0, 0, "MES", color.white)
+        celda(tMes, 1, 0, "WIN RATE", color.white)
+        celda(tMes, 2, 0, "% GANANCIA", color.white)
+        int fila = 1
+        for j = math.max(0, mK.size() - 12) to mK.size() - 1
+            int mk = mK.get(j)
+            float wr = 100.0 * mG.get(j) / mN.get(j)
+            float ret = (mC1.get(j) / mC0.get(j) - 1) * 100
+            celda(tMes, 0, fila, meses.get(mk % 100 - 1) + " " + str.tostring(int(mk / 100)), color.white)
+            celda(tMes, 1, fila, str.tostring(wr, "#.#") + "%", color.white)
+            celda(tMes, 2, fila, signo(ret, "#.#") + "%", ret >= 0 ? VERDE : ROJO)
+            fila += 1
+        celda(tMes, 0, fila, "Peor racha SL", color.white)
+        celda(tMes, 1, fila, str.tostring(peorRacha), ROJO)
+        celda(tMes, 2, fila, "seguidos", color.white)
+        celda(tMes, 0, fila + 1, "Peor drawdown", color.white)
+        celda(tMes, 1, fila + 1, str.tostring(peorDD * 100, "#.#") + "%", ROJO)
+        celda(tMes, 2, fila + 1, "antes de recuperar", color.white)
+        celda(tMes, 0, fila + 2, "Capital final", color.white)
+        celda(tMes, 1, fila + 2, "$" + str.tostring(cap, "#,###.##"), cap >= capIni ? VERDE : ROJO)
+        celda(tMes, 2, fila + 2, "desde $" + str.tostring(capIni, "#,###") + " @ " + str.tostring(riesgo) + "%", color.white)
+        celda(tMes, 0, fila + 3, "Ganancia compuesta", color.white)
+        celda(tMes, 1, fila + 3, signo((cap / capIni - 1) * 100, "#.##") + "%", cap >= capIni ? VERDE : ROJO)
+        celda(tMes, 2, fila + 3, signo(cap - capIni, "#,###.##") + " $", cap >= capIni ? VERDE : ROJO)
+
+        // Estadísticas por día
+        int nd = dR.size()
+        float media = dR.avg()
+        float sd = nd > 1 ? dR.stdev() : 0.0
+        float m3 = 0.0
+        float m4 = 0.0
+        int pos = 0
+        int extremos = 0
+        for x in dR
+            m3 += math.pow(x - media, 3)
+            m4 += math.pow(x - media, 4)
+            if x > 0
+                pos += 1
+            if sd > 0 and math.abs(x - media) > 2 * sd
+                extremos += 1
+        float asim = sd > 0 ? m3 / nd / math.pow(sd, 3) : na
+        float curt = sd > 0 ? m4 / nd / math.pow(sd, 4) - 3 : na
+        float mejor = dR.max()
+        float peor = dR.min()
+
+        celda(tEst, 0, 0, "ESTADÍSTICAS", color.white)
+        celda(tEst, 1, 0, str.tostring(nd) + " días", color.white)
+        celda(tEst, 0, 1, "Operaciones", color.white)
+        celda(tEst, 1, 1, str.tostring(n), color.white)
+        celda(tEst, 0, 2, "Win rate", color.white)
+        celda(tEst, 1, 2, str.tostring(100.0 * gan / n, "#.#") + "%", color.white)
+        celda(tEst, 0, 3, "Expectativa / trade", color.white)
+        celda(tEst, 1, 3, signo(resR.avg(), "#.##") + " R", resR.avg() >= 0 ? VERDE : ROJO)
+        celda(tEst, 0, 4, "Profit factor", color.white)
+        celda(tEst, 1, 4, sumP > 0 ? str.tostring(sumG / sumP, "#.##") : "∞", sumG >= sumP ? VERDE : ROJO)
+        celda(tEst, 0, 5, "Media diaria (R)", color.white)
+        celda(tEst, 1, 5, signo(media, "#.##"), media >= 0 ? VERDE : ROJO)
+        celda(tEst, 0, 6, "Desv. estándar (R)", color.white)
+        celda(tEst, 1, 6, str.tostring(sd, "#.##"), color.white)
+        celda(tEst, 0, 7, "Asimetría", color.white)
+        celda(tEst, 1, 7, na(asim) ? "—" : str.tostring(asim, "#.##") + (asim >= 0 ? " → cola dcha" : " → cola izq"), color.white)
+        celda(tEst, 0, 8, "Curtosis (exceso)", color.white)
+        celda(tEst, 1, 8, na(curt) ? "—" : str.tostring(curt, "#.##"), color.white)
+        celda(tEst, 0, 9, "% días positivos", color.white)
+        celda(tEst, 1, 9, str.tostring(100.0 * pos / nd, "#.#") + "%", color.white)
+        celda(tEst, 0, 10, "Mejor día", color.white)
+        celda(tEst, 1, 10, signo(mejor, "#.##") + " R · " + signo(mejor * riesgo, "#.#") + "%", VERDE)
+        celda(tEst, 0, 11, "Peor día", color.white)
+        celda(tEst, 1, 11, signo(peor, "#.##") + " R · " + signo(peor * riesgo, "#.#") + "%", ROJO)
+        celda(tEst, 0, 12, "Días extremos (>2σ)", color.white)
+        celda(tEst, 1, 12, str.tostring(extremos) + " de " + str.tostring(nd), color.white)
+        celda(tEst, 0, 13, "Desde", color.white)
+        celda(tEst, 1, 13, str.format_time(resT.get(0), "dd/MM/yyyy", TZNY), color.white)
