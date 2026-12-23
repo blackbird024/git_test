@@ -127,3 +127,39 @@ class VWAPStrategy:
                 self.done.add(k)
                 return [Action("enter", d, c - d * self.stop_pts, float(self.ctx["vwap"][k]), "VWAP reversión")]
         return []
+
+
+class FilteredNoise(NoiseStrategyGen):
+    """Banda de ruido con un filtro de contexto aplicado SOLO a las entradas (las salidas no cambian).
+    filtros: 'vwap' (cierre al lado del VWAP y pendiente a favor), 'regimen_no_trade' (salta INESTABLE/NO_TRADE),
+    'regimen_contra' (no entra contra una tendencia clasificada en sentido opuesto), 'vol_baja' (salta VOL_BAJA),
+    'regimen_a_favor' (solo entra si el régimen es tendencia a favor)."""
+
+    def __init__(self, features: dict, filtro: str, p: NoiseParams = NoiseParams(), stop_pts=50, target_pts=100):
+        super().__init__(p, stop_pts, target_pts)
+        self.F, self.filtro = features, filtro
+
+    def prepare(self, d, x):
+        ok = super().prepare(d, x)
+        self.f = self.F.get(d)
+        return ok and self.f is not None
+
+    def on_bar(self, i, pos):
+        acts = super().on_bar(i, pos)
+        out = []
+        for a in acts:
+            if a.kind == "enter":
+                k = i // 5; r = self.f["regime"]; vw = self.f["vwap"]; d = a.direction
+                dirn = r["direccion"][k]
+                bloquea = {
+                    "vwap": not ((self.c5[k] - vw["vwap"][k]) * d > 0 and not np.isnan(vw["slope"][k]) and np.sign(vw["slope"][k]) == d),
+                    "regimen_no_trade": bool(r["no_trade"][k]),
+                    "regimen_contra": (d == 1 and dirn == "TENDENCIA_BAJISTA") or (d == -1 and dirn == "TENDENCIA_ALCISTA"),
+                    "vol_baja": r["volatilidad"][k] == "VOL_BAJA",
+                    "regimen_a_favor": not ((d == 1 and dirn == "TENDENCIA_ALCISTA") or (d == -1 and dirn == "TENDENCIA_BAJISTA")),
+                }[self.filtro]
+                a.info = {"regimen": dirn, "volatilidad": r["volatilidad"][k]}
+                if bloquea:
+                    continue
+            out.append(a)
+        return out
