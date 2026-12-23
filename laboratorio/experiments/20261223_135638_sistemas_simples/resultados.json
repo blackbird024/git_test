@@ -1,0 +1,258 @@
+{
+ "S1 zona de ruido": {
+  "dev": {
+   "n": 927,
+   "gana": 37.9,
+   "media": 8.75,
+   "total": 8108.0,
+   "pf": 1.29
+  },
+  "val": {
+   "n": 732,
+   "gana": 42.3,
+   "media": 15.13,
+   "total": 11072.0,
+   "pf": 1.31
+  },
+  "test": {
+   "n": 427,
+   "gana": 38.2,
+   "media": 12.51,
+   "total": 5343.0,
+   "pf": 1.18
+  },
+  "fwd": {
+   "n": 59,
+   "gana": 50.8,
+   "media": 53.69,
+   "total": 3168.0,
+   "pf": 1.59
+  },
+  "pasa": true
+ },
+ "S2a última media hora": {
+  "dev": {
+   "n": 982,
+   "gana": 45.7,
+   "media": -3.82,
+   "total": -3756.0,
+   "pf": 0.84
+  },
+  "val": {
+   "n": 734,
+   "gana": 45.6,
+   "media": -10.61,
+   "total": -7787.0,
+   "pf": 0.72
+  },
+  "test": {
+   "n": 429,
+   "gana": 48.0,
+   "media": -2.99,
+   "total": -1283.0,
+   "pf": 0.93
+  },
+  "fwd": {
+   "n": 54,
+   "gana": 31.5,
+   "media": -32.94,
+   "total": -1778.0,
+   "pf": 0.59
+  },
+  "pasa": false
+ },
+ "S3a ruptura 1.ª hora": {
+  "dev": {
+   "n": 931,
+   "gana": 49.7,
+   "media": -3.16,
+   "total": -2942.0,
+   "pf": 0.94
+  },
+  "val": {
+   "n": 708,
+   "gana": 52.7,
+   "media": 14.31,
+   "total": 10132.0,
+   "pf": 1.17
+  },
+  "test": {
+   "n": 409,
+   "gana": 47.7,
+   "media": -0.26,
+   "total": -105.0,
+   "pf": 1.0
+  },
+  "fwd": {
+   "n": 48,
+   "gana": 56.2,
+   "media": 143.65,
+   "total": 6895.0,
+   "pf": 2.13
+  },
+  "pasa": false
+ },
+ "S2b última media hora": {
+  "dev": {
+   "n": 982,
+   "gana": 46.1,
+   "media": -2.61,
+   "total": -2566.0,
+   "pf": 0.88
+  },
+  "val": {
+   "n": 734,
+   "gana": 49.9,
+   "media": 0.33,
+   "total": 246.0,
+   "pf": 1.01
+  },
+  "test": {
+   "n": 429,
+   "gana": 44.8,
+   "media": -8.7,
+   "total": -3732.0,
+   "pf": 0.82
+  },
+  "fwd": {
+   "n": 54,
+   "gana": 44.4,
+   "media": -29.4,
+   "total": -1588.0,
+   "pf": 0.62
+  },
+  "pasa": false
+ },
+ "S3b ruptura 1.ª hora": {
+  "dev": {
+   "n": 931,
+   "gana": 42.1,
+   "media": -0.56,
+   "total": -522.0,
+   "pf": 0.99
+  },
+  "val": {
+   "n": 708,
+   "gana": 43.9,
+   "media": 10.5,
+   "total": 7433.0,
+   "pf": 1.14
+  },
+  "test": {
+   "n": 409,
+   "gana": 38.6,
+   "media": -9.17,
+   "total": -3752.0,
+   "pf": 0.92
+  },
+  "fwd": {
+   "n": 48,
+   "gana": 56.2,
+   "media": 143.52,
+   "total": 6889.0,
+   "pf": 2.12
+  },
+  "pasa": false
+ },
+ "S4 tendencia media 200": {
+  "dev": {
+   "n": 25,
+   "gana": 16.0,
+   "media": 301.22,
+   "total": 7530.0,
+   "pf": 5.81
+  },
+  "val": {
+   "n": 5,
+   "gana": 60.0,
+   "media": 3315.4,
+   "total": 16577.0,
+   "pf": 41.43
+  },
+  "test": {
+   "n": 18,
+   "gana": 22.2,
+   "media": 823.47,
+   "total": 14822.0,
+   "pf": 3.11
+  },
+  "pasa": false
+ },
+ "S5a rebote RSI2 + media 200": {
+  "dev": {
+   "n": 55,
+   "gana": 74.5,
+   "media": 27.44,
+   "total": 1509.0,
+   "pf": 1.89
+  },
+  "val": {
+   "n": 41,
+   "gana": 68.3,
+   "media": 133.32,
+   "total": 5466.0,
+   "pf": 2.53
+  },
+  "test": {
+   "n": 41,
+   "gana": 70.7,
+   "media": 157.27,
+   "total": 6448.0,
+   "pf": 1.69
+  },
+  "pasa": true
+ },
+ "S5b rebote RSI2 sin filtro": {
+  "dev": {
+   "n": 70,
+   "gana": 74.3,
+   "media": 33.13,
+   "total": 2319.0,
+   "pf": 2.05
+  },
+  "val": {
+   "n": 45,
+   "gana": 66.7,
+   "media": 92.86,
+   "total": 4178.0,
+   "pf": 1.82
+  },
+  "test": {
+   "n": 67,
+   "gana": 71.6,
+   "media": 228.04,
+   "total": 15279.0,
+   "pf": 2.08
+  },
+  "pasa": true
+ },
+ "S6 fin de mes": {
+  "dev": {
+   "n": 70,
+   "gana": 44.3,
+   "media": -8.65,
+   "total": -606.0,
+   "pf": 0.85
+  },
+  "val": {
+   "n": 60,
+   "gana": 58.3,
+   "media": 21.29,
+   "total": 1278.0,
+   "pf": 1.12
+  },
+  "test": {
+   "n": 59,
+   "gana": 55.9,
+   "media": 131.47,
+   "total": 7757.0,
+   "pf": 1.46
+  },
+  "pasa": false
+ },
+ "Referencia comprar y mantener (total $)": {
+  "dev": 6706.0,
+  "val": 26002.0,
+  "test": 12114.0
+ }
+}
