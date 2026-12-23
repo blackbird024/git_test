@@ -11,7 +11,7 @@
 //        sin posición: cierre > banda superior → COMPRA;  cierre < banda inferior → VENTA.  (Ejecución en la vela siguiente.)
 //   4. Stop de protección a 50 puntos de la entrada y objetivo a 100 (1:2, se puede quitar).  5. Lo que siga abierto se cierra a las 15:55 NY (21:55 Italia).
 // Usar en MNQ1! o NQ1!, gráfico de 5 minutos. "Media del día" = media acumulada de (máx+mín+cierre)/3 de las velas de 5 min.
-strategy("Zona de ruido NY · stop 50 · 1:2", "Ruido NY S50", overlay = true, default_qty_type = strategy.fixed, default_qty_value = 1,
+strategy("Zona de ruido NY · stop 50 · 1:2", "Ruido NY S50", overlay = true, default_qty_type = strategy.fixed, default_qty_value = 2,
          commission_type = strategy.commission.cash_per_contract, commission_value = 0.75, slippage = 2,
          process_orders_on_close = false, max_labels_count = 500)
 
@@ -90,9 +90,9 @@ if isCheck
     bool sale  = (pos == 1 and close < salL) or (pos == -1 and close > salC)
     int libre  = sale ? 0 : pos
     if libre == 0 and close > ub
-        strategy.entry("Largo", strategy.long, alert_message = "COMPRA 1 MNQ · stop " + str.tostring(stopPts) + " pts")
+        strategy.entry("Largo", strategy.long, alert_message = "COMPRA 2 MNQ · stop " + str.tostring(stopPts) + " pts")
     else if libre == 0 and close < lb
-        strategy.entry("Corto", strategy.short, alert_message = "VENTA 1 MNQ · stop " + str.tostring(stopPts) + " pts")
+        strategy.entry("Corto", strategy.short, alert_message = "VENTA 2 MNQ · stop " + str.tostring(stopPts) + " pts")
     else if sale
         strategy.close_all(comment = "Vuelve a la zona", alert_message = "SALIR: vuelve a la zona de ruido")
 

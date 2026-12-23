@@ -6,7 +6,7 @@ coinciden con el backtest. El resultado en dinero de un mes NO es el criterio: e
 ## Reglas (no se tocan durante la prueba)
 | | |
 |---|---|
-| Mercado | MNQ1!, gráfico de 5 min, **1 contrato** |
+| Mercado | MNQ1!, gráfico de 5 min, **2 contratos** (decisión del usuario para pasar la evaluación más rápido) |
 | Banda | ruido medio de 14 días desde la apertura de las 15:30 (Italia/España) |
 | Decisión | al cierre de cada media hora: 16:00, 16:30 … 21:30 (Italia/España) |
 | Entrada | cierre fuera de la banda → a favor, a mercado en cuanto llega la alerta |
@@ -14,8 +14,12 @@ coinciden con el backtest. El resultado en dinero de un mes NO es el criterio: e
 | Reentrada | sí, en la siguiente media hora si vuelve a cumplir |
 | Días sin operar | medias jornadas (24-dic, viernes tras Acción de Gracias, 3-jul): el backtest no las opera |
 
-Backtest 2018-2026 con objetivo 1:2: acierto 40 %, +8-9 $/operación, 8 de 9 años positivos, peor racha −1.642 $
-(13 stops seguidos), APEX 50K con 1 MNQ: aprueba 69 % y no pierde la cuenta en la simulación.
+Backtest 2018-2026 con objetivo 1:2 (por contrato): acierto 40 %, +8-9 $/operación, 8 de 9 años positivos, peor racha
+−1.642 $ (13 stops seguidos). Con **2 MNQ**: peor racha ≈ −3.300 $, cada stop ≈ −203 $. APEX 50K con 2 MNQ: aprueba 75-82 %,
+pierde la cuenta 17 %, ~3,5 meses (con 1 MNQ: 69-80 % / 0 % / ~8 meses).
+**Regla de seguridad en la evaluación:** si el saldo cae **1.000 $ desde su máximo**, se opera con **1 MNQ** hasta volver a
+ese máximo; luego otra vez 2. Simulación APEX 50K (1:2): aprueba 79-81 %, pierde la cuenta 3-6 %, ~4-4,5 meses
+(umbral 750: 70-73 % / 0 % / ~5,5 meses; 1.500: 77-78 % / 9-13 %). El umbral se eligió mirando esos tres valores.
 
 ## Preparación (una vez)
 1. TradingView → Pine Editor → pegar `tradingview/RuidoNY_Stop50_Estrategia.pine` → Añadir al gráfico (MNQ1!, 5 min).
@@ -30,7 +34,7 @@ Backtest 2018-2026 con objetivo 1:2: acierto 40 %, +8-9 $/operación, 8 de 9 añ
 ## Rutina diaria (hora de Italia/España)
 - **15:25** abre TradingView. Mira el panel: bandas activas.
 - **16:00 → 21:30**, cada media hora puede llegar una alerta:
-  - «COMPRA/VENTA 1 MNQ»: orden **a mercado** de 1 MNQ en Paper Trading con **stop 50 y objetivo 100** (orden con soporte).
+  - «COMPRA/VENTA 2 MNQ»: orden **a mercado** de 2 MNQ en Paper Trading con **stop 50 y objetivo 100** (orden con soporte).
   - «SALIR» / «SALIDA (stop u objetivo)» / «CERRAR 15:55 NY»: cierra si sigue abierta.
 - **21:55** nada abierto. Apunta el día en el diario.
 - Si un día no puedes estar, decídelo ANTES de las 15:30 y apúntalo como «no operado». Nunca a mitad de sesión por
@@ -47,6 +51,6 @@ céntimos, te aviso antes).
 2. Deslizamiento medio ≤ 2 ticks por lado (el que usa el backtest).
 3. Disciplina ≥ 95 %: todas las alertas ejecutadas, ninguna operación fuera de las reglas.
 4. El resultado del mes no cuenta (puede ser negativo); sí cuenta que la racha peor no supere lo esperado
-   (más de 13 stops seguidos o más de −1.700 $ → revisión antes de seguir).
+   (más de 13 stops seguidos o más de −3.300 $ con 2 MNQ → revisión antes de seguir).
 
-Si se cumplen: APEX 50K con 1 MNQ y el bloqueador ampliado a 16:00-22:00 (Italia/España) los días de mercado.
+Si se cumplen: APEX 50K con 2 MNQ y el bloqueador ampliado a 16:00-22:00 (Italia/España) los días de mercado.
