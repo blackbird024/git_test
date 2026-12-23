@@ -1,17 +1,19 @@
 //@version=6
-// Zona de ruido NY con stop de protección · ESTRATEGIA (se ve en el Probador de estrategias).
-// Mismas reglas que laboratorio/run_ruido_stop.py (stop 50 pts), basadas en "Beat the Market" (Zarattini, Aziz, Barbon 2024).
-// Backtest NQ 2018-2026, 1 MNQ, costes incluidos: +9 / +16 / +10 $ por operación en 2018-21 / 2022-24 / 2025-26,
-// +29 $ en oct-dic 2026 (datos nuevos), 8 de 9 años positivos, peor racha −1.928 $, peor operación −102 $.
+// Zona de ruido NY · stop 50 · objetivo 1:2 · ESTRATEGIA para el Probador y para alertas (versión definitiva del laboratorio).
+// Basada en "Beat the Market" (Zarattini, Aziz, Barbon 2024). Reglas = laboratorio/run_ruido_objetivo.py.
+// Backtest NQ 2018-2026 por contrato MNQ, costes incluidos: +9,1 / +9,5 / +8,0 $ por operación en 2018-21 / 2022-24 / 2025-26,
+// +17 $ en oct-dic 2026 (datos nuevos), acierto 40 %, 8 de 9 años positivos, peor racha −1.642 $ (13 stops seguidos).
+// APEX 50K con 2 MNQ y bajada a 1 MNQ tras −1.000 $ desde el máximo: aprueba 79-81 %, pierde 3-6 % (simulación).
 //
 //   1. Ruido de cada vela de 5 min = movimiento medio desde la apertura (%) a esa hora en los últimos 14 días completos.
 //   2. Banda superior = max(apertura, cierre de ayer) × (1 + ruido); inferior = min(...) × (1 − ruido).
-//   3. Al cierre de cada media hora (10:00 … 15:30 NY = 16:00 … 21:30 Italia):
+//   3. Al cierre de cada media hora (10:00 … 15:30 NY = 16:00 … 21:30 Italia/España):
 //        largo y cierre < max(banda superior, media del día) → sale;  corto y cierre > min(banda inferior, media) → sale.
 //        sin posición: cierre > banda superior → COMPRA;  cierre < banda inferior → VENTA.  (Ejecución en la vela siguiente.)
-//   4. Stop de protección a 50 puntos de la entrada y objetivo a 100 (1:2, se puede quitar).  5. Lo que siga abierto se cierra a las 15:55 NY (21:55 Italia).
-// Usar en MNQ1! o NQ1!, gráfico de 5 minutos. "Media del día" = media acumulada de (máx+mín+cierre)/3 de las velas de 5 min.
-strategy("Zona de ruido NY · stop 50 · 1:2", "Ruido NY S50", overlay = true, default_qty_type = strategy.fixed, default_qty_value = 2,
+//   4. Stop 50 pts y objetivo 100 pts desde la entrada.  5. Lo que siga abierto se cierra a las 15:55 NY (21:55 Italia).
+//   6. 2 contratos; 1 si el saldo cae 1.000 $ desde su máximo, hasta recuperarlo.  7. No se opera en medias jornadas.
+// Usar en MNQ1!, gráfico de 5 minutos. "Media del día" = media acumulada de (máx+mín+cierre)/3 de las velas de 5 min.
+strategy("Zona de ruido NY · stop 50 · 1:2", "Ruido NY S50", overlay = true, initial_capital = 50000, default_qty_type = strategy.fixed, default_qty_value = 2,
          commission_type = strategy.commission.cash_per_contract, commission_value = 0.75, slippage = 2,
          process_orders_on_close = false, max_labels_count = 500)
 
@@ -21,6 +23,9 @@ lookback = input.int(14, "Días para medir el ruido", minval = 5)
 stopPts  = input.float(50, "Stop de protección (puntos)", minval = 0, tooltip = "0 = sin stop. Backtest: 50 da la menor racha de pérdidas")
 objPts   = input.float(100, "Objetivo (puntos, 0 = sin objetivo)", minval = 0, tooltip = "100 = 1:2 con el stop de 50. Backtest 2018-2026: con objetivo 100 → +29.000 $ en total, racha −1.642 $; sin objetivo → +28.500 $, racha −1.928 $")
 usarMedia = input.bool(true, "Salir también si cruza la media del día", tooltip = "Así está el backtest del laboratorio")
+contratos = input.int(2, "Contratos", minval = 1)
+bajaSi   = input.float(1000, "Mitad de contratos si el saldo cae ($ desde el máximo, 0 = nunca)", minval = 0)
+sinOperar = input.string("2026-12-24,2027-11-26", "Días sin operar (medias jornadas, AAAA-MM-DD)")
 showFill = input.bool(true, "Sombrear la zona de ruido")
 
 tfOk   = timeframe.isminutes and timeframe.multiplier == 5
@@ -83,16 +88,21 @@ fill(pU, pL, showFill ? color.new(color.gray, 90) : na, "Zona de ruido")
 isCheck = tfOk and inRth and not na(ub) and (endMin - 570) % 30 == 0 and endMin >= 600 and endMin <= 930
 isLast  = tfOk and inRth and endMin == 955
 pos     = int(math.sign(strategy.position_size))
+saldo   = strategy.initial_capital + strategy.netprofit
+var float pico = strategy.initial_capital
+pico   := math.max(pico, saldo)
+int qty = bajaSi > 0 and pico - saldo >= bajaSi ? math.max(1, int(contratos / 2)) : contratos
+bool diaOk = not str.contains(sinOperar, str.format_time(time, "yyyy-MM-dd", TZ))
 
 if isCheck
     float salL = usarMedia ? math.max(ub, media) : ub
     float salC = usarMedia ? math.min(lb, media) : lb
     bool sale  = (pos == 1 and close < salL) or (pos == -1 and close > salC)
     int libre  = sale ? 0 : pos
-    if libre == 0 and close > ub
-        strategy.entry("Largo", strategy.long, alert_message = "COMPRA 2 MNQ · stop " + str.tostring(stopPts) + " pts")
-    else if libre == 0 and close < lb
-        strategy.entry("Corto", strategy.short, alert_message = "VENTA 2 MNQ · stop " + str.tostring(stopPts) + " pts")
+    if diaOk and libre == 0 and close > ub
+        strategy.entry("Largo", strategy.long, qty = qty, alert_message = "COMPRA " + str.tostring(qty) + " MNQ · stop " + str.tostring(stopPts) + " · objetivo " + str.tostring(objPts))
+    else if diaOk and libre == 0 and close < lb
+        strategy.entry("Corto", strategy.short, qty = qty, alert_message = "VENTA " + str.tostring(qty) + " MNQ · stop " + str.tostring(stopPts) + " · objetivo " + str.tostring(objPts))
     else if sale
         strategy.close_all(comment = "Vuelve a la zona", alert_message = "SALIR: vuelve a la zona de ruido")
 
