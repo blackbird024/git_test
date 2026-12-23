@@ -9,9 +9,9 @@
 //   3. Al cierre de cada media hora (10:00 … 15:30 NY = 16:00 … 21:30 Italia):
 //        largo y cierre < max(banda superior, media del día) → sale;  corto y cierre > min(banda inferior, media) → sale.
 //        sin posición: cierre > banda superior → COMPRA;  cierre < banda inferior → VENTA.  (Ejecución en la vela siguiente.)
-//   4. Stop de protección a 50 puntos de la entrada.  5. Lo que siga abierto se cierra a las 15:55 NY (21:55 Italia).
+//   4. Stop de protección a 50 puntos de la entrada y objetivo a 100 (1:2, se puede quitar).  5. Lo que siga abierto se cierra a las 15:55 NY (21:55 Italia).
 // Usar en MNQ1! o NQ1!, gráfico de 5 minutos. "Media del día" = media acumulada de (máx+mín+cierre)/3 de las velas de 5 min.
-strategy("Zona de ruido NY · stop 50", "Ruido NY S50", overlay = true, default_qty_type = strategy.fixed, default_qty_value = 1,
+strategy("Zona de ruido NY · stop 50 · 1:2", "Ruido NY S50", overlay = true, default_qty_type = strategy.fixed, default_qty_value = 1,
          commission_type = strategy.commission.cash_per_contract, commission_value = 0.75, slippage = 2,
          process_orders_on_close = false, max_labels_count = 500)
 
@@ -19,6 +19,7 @@ TZ = "America/New_York"
 
 lookback = input.int(14, "Días para medir el ruido", minval = 5)
 stopPts  = input.float(50, "Stop de protección (puntos)", minval = 0, tooltip = "0 = sin stop. Backtest: 50 da la menor racha de pérdidas")
+objPts   = input.float(100, "Objetivo (puntos, 0 = sin objetivo)", minval = 0, tooltip = "100 = 1:2 con el stop de 50. Backtest 2018-2026: con objetivo 100 → +29.000 $ en total, racha −1.642 $; sin objetivo → +28.500 $, racha −1.928 $")
 usarMedia = input.bool(true, "Salir también si cruza la media del día", tooltip = "Así está el backtest del laboratorio")
 showFill = input.bool(true, "Sombrear la zona de ruido")
 
@@ -95,9 +96,13 @@ if isCheck
     else if sale
         strategy.close_all(comment = "Vuelve a la zona", alert_message = "SALIR: vuelve a la zona de ruido")
 
-if stopPts > 0
-    strategy.exit("SL L", from_entry = "Largo", loss = stopPts / syminfo.mintick, comment = "Stop", alert_message = "STOP del largo")
-    strategy.exit("SL C", from_entry = "Corto", loss = stopPts / syminfo.mintick, comment = "Stop", alert_message = "STOP del corto")
+if stopPts > 0 or objPts > 0
+    float sl = stopPts > 0 ? stopPts / syminfo.mintick : na
+    float tp = objPts > 0 ? objPts / syminfo.mintick : na
+    strategy.exit("Sal L", from_entry = "Largo", loss = sl, profit = tp, comment_loss = "Stop", comment_profit = "Objetivo",
+                  alert_message = "SALIDA del largo (stop u objetivo)")
+    strategy.exit("Sal C", from_entry = "Corto", loss = sl, profit = tp, comment_loss = "Stop", comment_profit = "Objetivo",
+                  alert_message = "SALIDA del corto (stop u objetivo)")
 
 if isLast and pos != 0
     strategy.close_all(comment = "15:55 NY", alert_message = "CERRAR: fin de sesión 15:55 NY")
