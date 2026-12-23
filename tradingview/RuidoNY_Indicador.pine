@@ -1,0 +1,155 @@
+//@version=6
+// Zona de ruido NY · INDICADOR EN VIVO (mismas reglas que RuidoNY_Stop50_Estrategia.pine y el laboratorio).
+// Dibuja las bandas y la media del día, marca COMPRA / VENTA / SALIDA en cada revisión de media hora, dibuja el stop y el
+// objetivo de la operación abierta y muestra una tabla con las bandas de TODAS las revisiones del día (hora de Italia/España).
+// Reglas: ruido de 14 días por vela de 5 min; al cierre de 10:00 … 15:30 NY (16:00 … 21:30 Italia): cierre fuera de la
+// banda → entrada a favor; sale si vuelve dentro / cruza la media; stop 50 · objetivo 100; cierre 15:55 NY (21:55 Italia).
+// Usar en MNQ1!, gráfico de 5 minutos.
+indicator("Zona de ruido NY · en vivo", "Ruido NY vivo", overlay = true, max_labels_count = 500, max_lines_count = 500)
+
+TZ = "America/New_York"
+lookback  = input.int(14, "Días para medir el ruido", minval = 5)
+stopPts   = input.float(50, "Stop (puntos)", minval = 1)
+objPts    = input.float(100, "Objetivo (puntos, 0 = sin objetivo)", minval = 0)
+usarMedia = input.bool(true, "Salir también si cruza la media del día")
+verTabla  = input.bool(true, "Tabla con las bandas de todo el día")
+
+tfOk   = timeframe.isminutes and timeframe.multiplier == 5
+nCols  = 78
+inRth  = not na(time(timeframe.period, "0930-1600", TZ))
+mins   = hour(time, TZ) * 60 + minute(time, TZ)
+endMin = mins + 5
+newDay = inRth and not inRth[1]
+k      = int(math.floor((mins - 570) / 5))
+
+var matrix<float> hist = matrix.new<float>(lookback, nCols, na)
+var array<float> today = array.new<float>(nCols, na)
+var array<float> sig   = array.new<float>(nCols, na)
+var int   slot = 0
+var int   filled = 0
+var int   barsToday = 0
+var float dayOpen = na
+var float prevClose = na
+var float lastRth = na
+var float sumTyp = 0.0
+
+if tfOk and newDay
+    if barsToday == nCols
+        for c = 0 to nCols - 1
+            hist.set(slot, c, today.get(c))
+        slot   := (slot + 1) % lookback
+        filled := math.min(filled + 1, lookback)
+    today.fill(na)
+    barsToday := 0
+    prevClose := lastRth
+    dayOpen   := open
+    sumTyp    := 0.0
+    if filled >= lookback                       // perfil de ruido del día (fijo durante toda la sesión)
+        for c = 0 to nCols - 1
+            float s = 0.0
+            int   n = 0
+            for r = 0 to lookback - 1
+                v = hist.get(r, c)
+                if not na(v)
+                    s += v
+                    n += 1
+            sig.set(c, n > 0 ? s / n : na)
+
+float ub = na
+float lb = na
+float media = na
+if tfOk and inRth and k >= 0 and k < nCols
+    today.set(k, math.abs(close / dayOpen - 1))
+    barsToday += 1
+    lastRth := close
+    sumTyp  += hlc3
+    media   := sumTyp / barsToday
+    if filled >= lookback and not na(prevClose) and not na(sig.get(k))
+        ub := math.max(dayOpen, prevClose) * (1 + sig.get(k))
+        lb := math.min(dayOpen, prevClose) * (1 - sig.get(k))
+
+pU = plot(ub, "Banda superior", color.teal, 2, plot.style_linebr)
+pL = plot(lb, "Banda inferior", color.red, 2, plot.style_linebr)
+plot(usarMedia ? media : na, "Media del día", color.new(color.gray, 30), 1, plot.style_linebr)
+fill(pU, pL, color.new(color.gray, 92), "Zona de ruido")
+
+// ── Operación simulada (para marcar el gráfico y avisar)
+var int   pos = 0
+var float ent = na
+var float sl = na
+var float tp = na
+var line  lSl = na
+var line  lTp = na
+fmt(float x) => str.tostring(x, format.mintick)
+marca(string txt, color col, bool arriba) =>
+    label.new(bar_index, arriba ? high : low, txt, color = col, textcolor = color.white, size = size.small,
+              style = arriba ? label.style_label_down : label.style_label_up)
+cerrarPos(string motivo, float px) =>
+    marca("⬜ " + motivo + "\n" + fmt(px), color.gray, pos == -1)
+    alert("Ruido NY: " + motivo + " " + (pos == 1 ? "del largo" : "del corto") + " a " + fmt(px), alert.freq_once_per_bar)
+
+if tfOk and inRth and pos != 0
+    line.set_x2(lSl, bar_index)
+    line.set_x2(lTp, bar_index)
+    bool tocaSl = pos == 1 ? low <= sl : high >= sl
+    bool tocaTp = objPts > 0 and (pos == 1 ? high >= tp : low <= tp)
+    if tocaSl
+        cerrarPos("STOP", sl)
+        pos := 0
+    else if tocaTp
+        cerrarPos("OBJETIVO", tp)
+        pos := 0
+
+isCheck = tfOk and inRth and not na(ub) and (endMin - 570) % 30 == 0 and endMin >= 600 and endMin <= 930
+if isCheck and barstate.isconfirmed
+    bool sale = (pos == 1 and close < (usarMedia ? math.max(ub, media) : ub)) or (pos == -1 and close > (usarMedia ? math.min(lb, media) : lb))
+    if sale
+        cerrarPos("SALIR (vuelve a la zona)", close)
+        pos := 0
+    if pos == 0 and (close > ub or close < lb)
+        pos := close > ub ? 1 : -1
+        ent := close
+        sl  := ent - pos * stopPts
+        tp  := ent + pos * objPts
+        lSl := line.new(bar_index, sl, bar_index + 1, sl, color = color.red, style = line.style_dashed)
+        lTp := objPts > 0 ? line.new(bar_index, tp, bar_index + 1, tp, color = color.teal, style = line.style_dashed) : na
+        marca((pos == 1 ? "🟢 COMPRA" : "🔴 VENTA") + "\nSL " + fmt(sl) + (objPts > 0 ? " · TP " + fmt(tp) : ""), pos == 1 ? color.new(color.green, 10) : color.new(color.red, 10), pos == -1)
+        alert("Ruido NY: " + (pos == 1 ? "COMPRA" : "VENTA") + " a mercado ~" + fmt(ent) + " · SL " + fmt(sl) + (objPts > 0 ? " · TP " + fmt(tp) : ""), alert.freq_once_per_bar_close)
+
+if tfOk and inRth and endMin == 955 and pos != 0 and barstate.isconfirmed
+    cerrarPos("CERRAR 21:55 Italia", close)
+    pos := 0
+if newDay
+    pos := 0
+
+// ── Tabla: bandas de cada revisión del día y estado
+var table t = table.new(position.top_right, 3, 16, bgcolor = color.new(color.black, 15), border_width = 1, border_color = color.new(color.gray, 70))
+if barstate.islast and verTabla
+    if not tfOk
+        t.cell(0, 0, "⚠️ Usa un gráfico de 5 minutos", text_color = color.orange)
+    else if filled < lookback or na(dayOpen) or na(prevClose)
+        t.cell(0, 0, "Calentando: " + str.tostring(filled) + "/" + str.tostring(lookback) + " días", text_color = color.white)
+    else
+        float top = math.max(dayOpen, prevClose)
+        float bot = math.min(dayOpen, prevClose)
+        t.cell(0, 0, "Hora Italia", text_color = color.white, text_size = size.small)
+        t.cell(1, 0, "Banda sup.", text_color = color.teal, text_size = size.small)
+        t.cell(2, 0, "Banda inf.", text_color = color.red, text_size = size.small)
+        int y = year(time, TZ)
+        int mo = month(time, TZ)
+        int d = dayofmonth(time, TZ)
+        for i = 0 to 11
+            int m = 600 + 30 * i                                     // 10:00 … 15:30 NY
+            int kk = int((m - 570) / 5) - 1
+            int ts = timestamp(TZ, y, mo, d, int(m / 60), m % 60)
+            bool pasada = inRth and endMin > m
+            color col = pasada ? color.gray : color.white
+            t.cell(0, i + 1, str.format_time(ts, "HH:mm", "Europe/Rome"), text_color = col, text_size = size.small)
+            t.cell(1, i + 1, fmt(top * (1 + sig.get(kk))), text_color = pasada ? color.gray : color.teal, text_size = size.small)
+            t.cell(2, i + 1, fmt(bot * (1 - sig.get(kk))), text_color = pasada ? color.gray : color.red, text_size = size.small)
+        t.cell(0, 13, "Posición", text_color = color.white, text_size = size.small)
+        t.cell(1, 13, pos == 1 ? "🟢 LARGO" : pos == -1 ? "🔴 CORTO" : "⬜ FUERA", text_color = color.white, text_size = size.small)
+        t.cell(2, 13, pos != 0 ? "SL " + fmt(sl) : "", text_color = color.red, text_size = size.small)
+        t.cell(0, 14, "Apertura / ayer", text_color = color.white, text_size = size.small)
+        t.cell(1, 14, fmt(dayOpen), text_color = color.white, text_size = size.small)
+        t.cell(2, 14, fmt(prevClose), text_color = color.white, text_size = size.small)
