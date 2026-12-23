@@ -15,7 +15,7 @@
 // Usar en MNQ1!, gráfico de 5 minutos. "Media del día" = media acumulada de (máx+mín+cierre)/3 de las velas de 5 min.
 strategy("Zona de ruido NY · stop 50 · 1:2", "Ruido NY S50", overlay = true, initial_capital = 50000, default_qty_type = strategy.fixed, default_qty_value = 2,
          commission_type = strategy.commission.cash_per_contract, commission_value = 0.75, slippage = 2,
-         process_orders_on_close = false, max_labels_count = 500)
+         process_orders_on_close = false, margin_long = 0, margin_short = 0, max_labels_count = 500)
 
 TZ = "America/New_York"
 
@@ -134,10 +134,14 @@ celda(table t, int c, int f, string txt, color col) =>
 
 signo(float x, string fmt) => (x >= 0 ? "+" : "") + str.tostring(x, fmt)
 
-if barstate.islast and verTabla
+var int diasBanda = 0
+if tfOk and newDay and filled >= lookback
+    diasBanda += 1
+if (barstate.islast or barstate.islastconfirmedhistory) and verTabla
     int n = strategy.closedtrades
     if n == 0
         celda(tEst, 0, 0, "Sin operaciones cerradas todavía", color.white)
+        celda(tEst, 0, 1, "Días con banda en el historial cargado: " + str.tostring(diasBanda), color.white)
     else
         array<string> meses = array.from("Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic")
         float cap = strategy.initial_capital
