@@ -1,0 +1,122 @@
+{
+ "elegida": "ruido 0.75 | máx stops — | vwap",
+ "base": "pts 50 | máx stops — | twap",
+ "final": {
+  "pts 50 | máx stops — | twap": {
+   "periodos": {
+    "dev": {
+     "n": 953,
+     "media": 9.06,
+     "total": 8638,
+     "pf": 1.31,
+     "dd": -1554
+    },
+    "val": {
+     "n": 780,
+     "media": 15.68,
+     "total": 12228,
+     "pf": 1.36,
+     "dd": -1900
+    },
+    "test": {
+     "n": 512,
+     "media": 10.28,
+     "total": 5262,
+     "pf": 1.18,
+     "dd": -1928
+    },
+    "fwd": {
+     "n": 80,
+     "media": 29.35,
+     "total": 2348,
+     "pf": 1.43,
+     "dd": -1501
+    }
+   },
+   "peor_op": -102,
+   "max_dd": -1928,
+   "peor_racha": 19,
+   "anos_pos": "8/9",
+   "cuentas_1mnq": {
+    "APEX 2022-2026": {
+     "aprueba": 76.9,
+     "pierde": 0.0,
+     "dias": 150.5
+    },
+    "Topstep 2022-2026": {
+     "aprueba": 46.2,
+     "pierde": 33.3,
+     "dias": 154.0
+    },
+    "APEX 2018-2026": {
+     "aprueba": 63.3,
+     "pierde": 0.0,
+     "dias": 174.0
+    },
+    "Topstep 2018-2026": {
+     "aprueba": 48.2,
+     "pierde": 18.0,
+     "dias": 184.0
+    }
+   }
+  },
+  "ruido 0.75 | máx stops — | vwap": {
+   "periodos": {
+    "dev": {
+     "n": 952,
+     "media": 9.64,
+     "total": 9177,
+     "pf": 1.35,
+     "dd": -1158
+    },
+    "val": {
+     "n": 741,
+     "media": 16.73,
+     "total": 12395,
+     "pf": 1.37,
+     "dd": -1337
+    },
+    "test": {
+     "n": 440,
+     "media": 11.56,
+     "total": 5085,
+     "pf": 1.17,
+     "dd": -2987
+    },
+    "fwd": {
+     "n": 59,
+     "media": 59.82,
+     "total": 3529,
+     "pf": 1.72,
+     "dd": -1189
+    }
+   },
+   "peor_op": -354,
+   "max_dd": -2987,
+   "peor_racha": 14,
+   "anos_pos": "8/9",
+   "cuentas_1mnq": {
+    "APEX 2022-2026": {
+     "aprueba": 70.1,
+     "pierde": 12.8,
+     "dias": 134.0
+    },
+    "Topstep 2022-2026": {
+     "aprueba": 46.3,
+     "pierde": 20.2,
+     "dias": 137.0
+    },
+    "APEX 2018-2026": {
+     "aprueba": 64.5,
+     "pierde": 6.9,
+     "dias": 159.0
+    },
+    "Topstep 2018-2026": {
+     "aprueba": 52.1,
+     "pierde": 10.9,
+     "dias": 164.0
+    }
+   }
+  }
+ }
+}
