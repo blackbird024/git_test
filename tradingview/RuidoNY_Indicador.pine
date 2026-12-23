@@ -7,6 +7,7 @@
 //  Diseño: tema oscuro/claro, modo compacto, revisiones marcadas, sesión sombreada y resultado del día.
 //  Las bandas se dibujan en tramos horizontales de media hora: el nivel que cuenta en la siguiente revisión.
 //  Comprobado en el laboratorio (run_ruido_indicador_check.py): misma lógica que el backtest NQ 2018-2026.
+//  Revisión cada 30 min o cada hora; salida por banda o solo OCO. Alertas: crea UNA alerta «Ruido NY» → «Cualquier llamada a alert()».
 //  Estadísticas: «Backtest 2018-2026» = 9 años del laboratorio para stop 50 o 75 con objetivo 100 (escalado a los contratos);
 //                «Historial del gráfico» = operaciones que el escáner marca en lo que TradingView tiene cargado.
 // ═══════════════════════════════════════════════════════════════════════════════════════════════════
@@ -18,6 +19,8 @@ lookback  = input.int(14, "Días para medir el ruido", minval = 5, group = g1)
 stopPts   = input.float(50, "Stop (puntos)", minval = 1, group = g1)
 objPts    = input.float(100, "Objetivo (puntos, 0 = sin objetivo)", minval = 0, group = g1)
 usarMedia = input.bool(true, "Salir también si cruza la media del día", group = g1)
+salBanda  = input.bool(true, "Salir si vuelve a la zona (desmarcado: solo OCO stop / objetivo)", group = g1)
+revisar   = input.string("Cada 30 min", "Revisar la banda", options = ["Cada 30 min", "Cada hora (y media: 16:30, 17:30…)", "Cada hora (en punto: 16:00, 17:00…)"], group = g1)
 g2 = "Cuenta"
 contratos = input.int(2, "Contratos (MNQ)", minval = 1, group = g2)
 bajaSi    = input.float(1000, "Mitad de contratos si el saldo cae ($ desde el máximo, 0 = nunca)", minval = 0, group = g2)
@@ -35,6 +38,12 @@ tam       = input.string("Pequeño", "Tamaño del texto", options = ["Diminuto",
 tema      = input.string("Oscuro", "Tema de los paneles", options = ["Oscuro", "Claro"], group = g3)
 modo      = input.string("Completo", "Paneles", options = ["Completo", "Compacto"], group = g3)
 verSesion = input.bool(true, "Sombrear la sesión de NY y marcar las revisiones", group = g3)
+
+paso   = revisar == "Cada 30 min" ? 30 : 60
+fase   = revisar == "Cada 30 min" ? 570 : revisar == "Cada hora (en punto: 16:00, 17:00…)" ? 600 : 630
+primer = fase == 570 ? 600 : fase
+ultimo = primer + paso * int((930 - primer) / paso)
+esChk(int m) => m >= primer and m <= ultimo and (m - fase) % paso == 0
 
 // ── Paleta
 color C_VERDE  = #26a69a
@@ -107,9 +116,9 @@ if tfOk and inRth and k >= 0 and k < nCols
 // Bandas en tramos horizontales: en cada media hora se dibuja el nivel con el que se decidirá al cierre de esa media hora
 float ubH = na
 float lbH = na
-if tfOk and inRth and filled >= lookback and not na(prevClose) and endMin <= 930
-    int mChk = 570 + 30 * int(math.ceil((endMin - 570) / 30.0))
-    mChk := math.max(600, math.min(930, mChk))
+if tfOk and inRth and filled >= lookback and not na(prevClose) and endMin <= ultimo
+    int mChk = fase + paso * int(math.ceil((endMin - fase) / paso))
+    mChk := math.max(primer, math.min(ultimo, mChk))
     int kChk = int((mChk - 570) / 5) - 1
     if not na(sig.get(kChk))
         ubH := math.max(dayOpen, prevClose) * (1 + sig.get(kChk))
@@ -118,7 +127,7 @@ pU = plot(ubH, "Banda superior", color.new(C_VERDE, 0), 2, plot.style_steplinebr
 pL = plot(lbH, "Banda inferior", color.new(C_ROJO, 0), 2, plot.style_steplinebr)
 plot(usarMedia ? media : na, "Media del día", color.new(C_TENUE, 35), 1, plot.style_linebr)
 fill(pU, pL, ubH, lbH, color.new(C_VERDE, 90), color.new(C_ROJO, 90), "Zona de ruido")
-esRevision = tfOk and inRth and (endMin - 570) % 30 == 0 and endMin >= 600 and endMin <= 930 and not na(ub)
+esRevision = tfOk and inRth and esChk(endMin) and not na(ub)
 plotshape(verSesion and esRevision ? ub : na, "Revisión (sup.)", shape.circle, location.absolute, color.new(C_VERDE, 0), size = size.tiny)
 plotshape(verSesion and esRevision ? lb : na, "Revisión (inf.)", shape.circle, location.absolute, color.new(C_ROJO, 0), size = size.tiny)
 bgcolor(verSesion and tfOk and inRth and endMin <= 960 ? color.new(#2962ff, 96) : na, title = "Sesión de NY")
@@ -156,7 +165,8 @@ cerrarPos(string motivo, float px) =>
     if verEtq
         label.new(bar_index, pos == 1 ? high : low, motivo + "  " + usdTxt(usd), color = col, textcolor = color.white, size = size.tiny,
                   style = pos == 1 ? label.style_label_down : label.style_label_up)
-    alert("Ruido NY: " + motivo + " " + (pos == 1 ? "del largo" : "del corto") + " a " + fmt(px) + " (" + usdTxt(usd) + ")", alert.freq_once_per_bar)
+    string accion = motivo == "SALIDA" ? "CIERRA A MERCADO (volvió a la zona)" : motivo == "CIERRE" ? "CIERRA TODO A MERCADO (fin de sesión)" : motivo == "TP" ? "objetivo alcanzado (la OCO ya cerró)" : "stop tocado (la OCO ya cerró)"
+    alert("Ruido NY · " + accion + " · " + (pos == 1 ? "largo" : "corto") + " a " + fmt(px) + " · " + usdTxt(usd), alert.freq_once_per_bar)
 
 if tfOk and inRth and pos != 0
     if not na(bRiesgo)
@@ -171,9 +181,9 @@ if tfOk and inRth and pos != 0
         cerrarPos("TP", tp)
         pos := 0
 
-isCheck = tfOk and inRth and not na(ub) and (endMin - 570) % 30 == 0 and endMin >= 600 and endMin <= 930
+isCheck = tfOk and inRth and not na(ub) and esChk(endMin)
 if isCheck and barstate.isconfirmed
-    bool sale = (pos == 1 and close < (usarMedia ? math.max(ub, media) : ub)) or (pos == -1 and close > (usarMedia ? math.min(lb, media) : lb))
+    bool sale = salBanda and ((pos == 1 and close < (usarMedia ? math.max(ub, media) : ub)) or (pos == -1 and close > (usarMedia ? math.min(lb, media) : lb)))
     if sale
         cerrarPos("SALIDA", close)
         pos := 0
@@ -193,7 +203,7 @@ if isCheck and barstate.isconfirmed
             label.new(bar_index, pos == 1 ? low : high, (pos == 1 ? "▲ " : "▼ ") + str.tostring(qtyEnt), color = pos == 1 ? C_VERDE : C_ROJO,
                       textcolor = color.white, size = size.tiny, style = pos == 1 ? label.style_label_up : label.style_label_down,
                       tooltip = (pos == 1 ? "LONG " : "SHORT ") + str.tostring(qtyEnt) + " MNQ · entrada " + fmt(ent) + " · SL " + fmt(sl) + " · TP " + fmt(tp))
-        alert("Ruido NY: " + (pos == 1 ? "COMPRA " : "VENTA ") + str.tostring(qtyEnt) + " MNQ a mercado ~" + fmt(ent) + " · SL " + fmt(sl) + (objPts > 0 ? " · TP " + fmt(tp) : ""), alert.freq_once_per_bar_close)
+        alert("Ruido NY · " + (pos == 1 ? "COMPRA " : "VENTA ") + str.tostring(qtyEnt) + " MNQ a mercado ~" + fmt(ent) + " · OCO: SL " + fmt(sl) + (objPts > 0 ? " · TP " + fmt(tp) : "") + " (" + str.tostring(stopPts, "#") + "/" + str.tostring(objPts, "#") + " pts)", alert.freq_once_per_bar_close)
 
 if tfOk and inRth and endMin == 955 and pos != 0 and barstate.isconfirmed
     cerrarPos("CIERRE", close)
@@ -237,12 +247,16 @@ if barstate.islast and verBandas
         celda(tB, 1, 1, "▲ BANDA", C_VERDE, C_CABEZA)
         celda(tB, 2, 1, "▼ BANDA", C_ROJO, C_CABEZA)
         int fr = 2
+        bool yaProx = false
         for i = 0 to 11
             int m  = 600 + 30 * i
+            if not esChk(m)
+                continue
             int kk = int((m - 570) / 5) - 1
             int ts = timestamp(TZ, y, mo, d, int(m / 60), m % 60)
             bool pasada = inRth and endMin > m
-            bool proxima = inRth and not pasada and (i == 0 or endMin > m - 30)
+            bool proxima = inRth and not pasada and not yaProx
+            yaProx := yaProx or proxima
             color bg = proxima ? color.new(C_ORO, 70) : fondo(i)
             if not compacto or proxima
                 celda(tB, 0, fr, (proxima ? "► " : "") + str.format_time(ts, "HH:mm", "Europe/Rome"), pasada ? C_TENUE : C_TEXTO, bg)
@@ -327,6 +341,21 @@ if barstate.islast and verEsc and not compacto and fuente == "Backtest 2018-2026
         fila(tE, 11, "Días extremos (>2σ)", c75 ? "56 de 1.272" : "62 de 1.272", C_TEXTO)
         fila(tE, 12, "Años / meses positivos", c75 ? "8 de 9 · 72 de 108" : "8 de 9 · 70 de 108", C_VERDE)
         fila(tE, 13, c75 ? "LucidFlex 50K (1 MNQ)" : "APEX 50K (2→1 MNQ)", c75 ? "aprueba 68 % · pierde 0 %" : "aprueba 79-81 % · pierde 3-6 %", C_TEXTO)
+        if not (paso == 30 and salBanda)
+            // Laboratorio, stop 50 / objetivo 100, por MNQ: [ganancia 2018-2026, peor caída]
+            float gA = 0.0
+            float dA = 0.0
+            if paso == 30
+                gA := 32210.0
+                dA := -2170.0
+            else if fase == 630
+                gA := salBanda ? 22006.0 : 21238.0
+                dA := salBanda ? -2390.0 : -2545.0
+            else
+                gA := salBanda ? 22350.0 : 21257.0
+                dA := salBanda ? -2554.0 : -2470.0
+            fila(tE, 14, "Ojo: tablas = cada 30 min con banda", "tu configuración abajo", color.orange)
+            fila(tE, 15, "Tu configuración (50/100)", c50 ? usdTxt(gA * contratos) + " · peor caída " + usdTxt(dA * contratos) : "sin datos (usa stop 50)", c50 ? C_TEXTO : color.orange)
 
 if barstate.islast and verEsc and not compacto and fuente == "Historial del gráfico"
     int n = resU.size()
