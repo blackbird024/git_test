@@ -28,6 +28,8 @@ fuente    = input.string("Backtest 2018-2026 (laboratorio)", "Estadísticas", op
 verBandas = input.bool(true, "Panel con las bandas del día", group = g3)
 verEsc    = input.bool(true, "Paneles del escáner", group = g3)
 verCajas  = input.bool(true, "Cajas de riesgo / objetivo en cada operación", group = g3)
+verEtq    = input.bool(false, "Etiquetas de cada operación (entrada / TP / SL)", group = g3)
+verDia    = input.bool(true, "Resultado del día al cierre", group = g3)
 tam       = input.string("Pequeño", "Tamaño del texto", options = ["Diminuto", "Pequeño", "Normal"], group = g3)
 tema      = input.string("Oscuro", "Tema de los paneles", options = ["Oscuro", "Claro"], group = g3)
 modo      = input.string("Completo", "Paneles", options = ["Completo", "Compacto"], group = g3)
@@ -150,8 +152,9 @@ cerrarPos(string motivo, float px) =>
         box.set_right(bRiesgo, bar_index)
         box.set_right(bObjetivo, bar_index)
     color col = motivo == "TP" ? C_VERDE : motivo == "SL" ? C_ROJO : usd > 0 ? color.new(C_VERDE, 30) : color.new(C_TENUE, 0)
-    label.new(bar_index, pos == 1 ? high : low, motivo + "  " + usdTxt(usd), color = col, textcolor = color.white, size = size.tiny,
-              style = pos == 1 ? label.style_label_down : label.style_label_up)
+    if verEtq
+        label.new(bar_index, pos == 1 ? high : low, motivo + "  " + usdTxt(usd), color = col, textcolor = color.white, size = size.tiny,
+                  style = pos == 1 ? label.style_label_down : label.style_label_up)
     alert("Ruido NY: " + motivo + " " + (pos == 1 ? "del largo" : "del corto") + " a " + fmt(px) + " (" + usdTxt(usd) + ")", alert.freq_once_per_bar)
 
 if tfOk and inRth and pos != 0
@@ -185,16 +188,17 @@ if isCheck and barstate.isconfirmed
         if verCajas
             bRiesgo   := box.new(bar_index, math.max(ent, sl), bar_index + 1, math.min(ent, sl), border_color = color.new(C_ROJO, 60), bgcolor = color.new(C_ROJO, 85))
             bObjetivo := box.new(bar_index, math.max(ent, tp), bar_index + 1, math.min(ent, tp), border_color = color.new(C_VERDE, 60), bgcolor = color.new(C_VERDE, 85))
-        label.new(bar_index, pos == 1 ? low : high, (pos == 1 ? "▲ " : "▼ ") + str.tostring(qtyEnt), color = pos == 1 ? C_VERDE : C_ROJO,
-                  textcolor = color.white, size = size.tiny, style = pos == 1 ? label.style_label_up : label.style_label_down,
-                  tooltip = (pos == 1 ? "LONG " : "SHORT ") + str.tostring(qtyEnt) + " MNQ · entrada " + fmt(ent) + " · SL " + fmt(sl) + " · TP " + fmt(tp))
+        if verEtq
+            label.new(bar_index, pos == 1 ? low : high, (pos == 1 ? "▲ " : "▼ ") + str.tostring(qtyEnt), color = pos == 1 ? C_VERDE : C_ROJO,
+                      textcolor = color.white, size = size.tiny, style = pos == 1 ? label.style_label_up : label.style_label_down,
+                      tooltip = (pos == 1 ? "LONG " : "SHORT ") + str.tostring(qtyEnt) + " MNQ · entrada " + fmt(ent) + " · SL " + fmt(sl) + " · TP " + fmt(tp))
         alert("Ruido NY: " + (pos == 1 ? "COMPRA " : "VENTA ") + str.tostring(qtyEnt) + " MNQ a mercado ~" + fmt(ent) + " · SL " + fmt(sl) + (objPts > 0 ? " · TP " + fmt(tp) : ""), alert.freq_once_per_bar_close)
 
 if tfOk and inRth and endMin == 955 and pos != 0 and barstate.isconfirmed
     cerrarPos("CIERRE", close)
     pos := 0
 // Resumen del día al cierre de la sesión
-if tfOk and inRth and endMin == 960 and barstate.isconfirmed and cuenta.get(2) != 0
+if verDia and tfOk and inRth and endMin == 960 and barstate.isconfirmed and cuenta.get(2) != 0
     float dia = cuenta.get(2)
     label.new(bar_index, high, "DÍA  " + usdTxt(dia), color = color.new(dia > 0 ? C_VERDE : C_ROJO, 0), textcolor = color.white,
               size = txtSize, style = label.style_label_left)
