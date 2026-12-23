@@ -118,6 +118,160 @@ if isLast and pos != 0
     strategy.close_all(comment = "15:55 NY", alert_message = "CERRAR: fin de sesión 15:55 NY")
 
 // ── aviso de temporalidad
-var table info = table.new(position.top_right, 1, 1, bgcolor = color.new(color.black, 20))
+var table info = table.new(position.bottom_right, 1, 1, bgcolor = color.new(color.black, 20))
 if barstate.islast and not tfOk
     info.cell(0, 0, "⚠️ Usa un gráfico de 5 minutos", text_color = color.orange)
+
+// ── Tablas tipo escáner: por meses y estadísticas (operaciones cerradas del historial cargado) ─────────
+verTabla = input.bool(true, "Mostrar tablas de estadísticas")
+color VERDE = color.new(#26a69a, 0)
+color ROJO  = color.new(#ef5350, 0)
+var table tMes = table.new(position.bottom_left, 3, 20, bgcolor = color.new(color.black, 20), border_width = 1, border_color = color.new(color.gray, 70))
+var table tEst = table.new(position.top_right, 2, 20, bgcolor = color.new(color.black, 20), border_width = 1, border_color = color.new(color.gray, 70))
+
+celda(table t, int c, int f, string txt, color col) =>
+    table.cell(t, c, f, txt, text_color = col, text_size = size.small)
+
+signo(float x, string fmt) => (x >= 0 ? "+" : "") + str.tostring(x, fmt)
+
+if barstate.islast and verTabla
+    int n = strategy.closedtrades
+    if n == 0
+        celda(tEst, 0, 0, "Sin operaciones cerradas todavía", color.white)
+    else
+        array<string> meses = array.from("Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic")
+        float cap = strategy.initial_capital
+        float pk = cap
+        float peorDD = 0.0
+        float peorDDpct = 0.0
+        int racha = 0
+        int peorRacha = 0
+        int gan = 0
+        float sumG = 0.0
+        float sumP = 0.0
+        array<float> rs = array.new<float>()
+        array<int>   mK = array.new<int>()
+        array<int>   mN = array.new<int>()
+        array<int>   mG = array.new<int>()
+        array<float> mU = array.new<float>()
+        array<float> mC = array.new<float>()
+        array<int>   dK = array.new<int>()
+        array<float> dR = array.new<float>()
+        array<float> dU = array.new<float>()
+        for i = 0 to n - 1
+            float pr = strategy.closedtrades.profit(i)
+            int   t  = strategy.closedtrades.entry_time(i)
+            float q  = math.abs(strategy.closedtrades.size(i))
+            float r  = stopPts > 0 ? pr / (stopPts * syminfo.pointvalue * q) : pr / 100.0
+            rs.push(r)
+            int mk = year(t, TZ) * 100 + month(t, TZ)
+            if mK.size() == 0 or mK.last() != mk
+                mK.push(mk)
+                mN.push(0)
+                mG.push(0)
+                mU.push(0.0)
+                mC.push(cap)
+            int j = mK.size() - 1
+            mN.set(j, mN.get(j) + 1)
+            mU.set(j, mU.get(j) + pr)
+            cap += pr
+            if pr > 0
+                mG.set(j, mG.get(j) + 1)
+                gan += 1
+                sumG += pr
+                racha := 0
+            else
+                sumP -= pr
+                racha += 1
+                peorRacha := math.max(peorRacha, racha)
+            pk := math.max(pk, cap)
+            peorDD := math.min(peorDD, cap - pk)
+            peorDDpct := math.min(peorDDpct, (cap / pk - 1) * 100)
+            int dk = year(t, TZ) * 10000 + month(t, TZ) * 100 + dayofmonth(t, TZ)
+            if dK.size() == 0 or dK.last() != dk
+                dK.push(dk)
+                dR.push(r)
+                dU.push(pr)
+            else
+                dR.set(dR.size() - 1, dR.last() + r)
+                dU.set(dU.size() - 1, dU.last() + pr)
+
+        // Tabla por meses (últimos 12)
+        celda(tMes, 0, 0, "MES", color.white)
+        celda(tMes, 1, 0, "WIN RATE", color.white)
+        celda(tMes, 2, 0, "RESULTADO", color.white)
+        int fila = 1
+        for j = math.max(0, mK.size() - 12) to mK.size() - 1
+            int mk = mK.get(j)
+            float u = mU.get(j)
+            celda(tMes, 0, fila, meses.get(mk % 100 - 1) + " " + str.tostring(int(mk / 100)), color.white)
+            celda(tMes, 1, fila, str.tostring(100.0 * mG.get(j) / mN.get(j), "#.#") + "% (" + str.tostring(mN.get(j)) + ")", color.white)
+            celda(tMes, 2, fila, signo(u, "#,###") + " $ · " + signo(100 * u / mC.get(j), "#.##") + "%", u >= 0 ? VERDE : ROJO)
+            fila += 1
+        celda(tMes, 0, fila, "Peor racha SL", color.white)
+        celda(tMes, 1, fila, str.tostring(peorRacha), ROJO)
+        celda(tMes, 2, fila, "seguidos", color.white)
+        celda(tMes, 0, fila + 1, "Peor drawdown", color.white)
+        celda(tMes, 1, fila + 1, str.tostring(peorDD, "#,###") + " $", ROJO)
+        celda(tMes, 2, fila + 1, str.tostring(peorDDpct, "#.##") + "% antes de recuperar", color.white)
+        celda(tMes, 0, fila + 2, "Capital final", color.white)
+        celda(tMes, 1, fila + 2, "$" + str.tostring(cap, "#,###"), cap >= strategy.initial_capital ? VERDE : ROJO)
+        celda(tMes, 2, fila + 2, "desde $" + str.tostring(strategy.initial_capital, "#,###"), color.white)
+        celda(tMes, 0, fila + 3, "Ganancia total", color.white)
+        float tot = cap - strategy.initial_capital
+        celda(tMes, 1, fila + 3, signo(tot, "#,###") + " $", tot >= 0 ? VERDE : ROJO)
+        celda(tMes, 2, fila + 3, signo(100 * tot / strategy.initial_capital, "#.##") + "%", tot >= 0 ? VERDE : ROJO)
+
+        // Estadísticas por día (en R: 1 R = stop × contratos)
+        int nd = dR.size()
+        float media_ = dR.avg()
+        float sd = nd > 1 ? dR.stdev() : 0.0
+        float m3 = 0.0
+        float m4 = 0.0
+        int posD = 0
+        int ext = 0
+        for x in dR
+            m3 += math.pow(x - media_, 3)
+            m4 += math.pow(x - media_, 4)
+            if x > 0
+                posD += 1
+            if sd > 0 and math.abs(x - media_) > 2 * sd
+                ext += 1
+        float asim = sd > 0 ? m3 / nd / math.pow(sd, 3) : na
+        float curt = sd > 0 ? m4 / nd / math.pow(sd, 4) - 3 : na
+        float umbral = math.min(pico - 2500, 50100)
+
+        celda(tEst, 0, 0, "ESTADÍSTICAS", color.white)
+        celda(tEst, 1, 0, str.tostring(nd) + " días · " + str.tostring(n) + " ops", color.white)
+        celda(tEst, 0, 1, "Win rate", color.white)
+        celda(tEst, 1, 1, str.tostring(100.0 * gan / n, "#.#") + "%", color.white)
+        celda(tEst, 0, 2, "Expectativa / trade", color.white)
+        celda(tEst, 1, 2, signo(rs.avg(), "#.##") + " R", rs.avg() >= 0 ? VERDE : ROJO)
+        celda(tEst, 0, 3, "Profit factor", color.white)
+        celda(tEst, 1, 3, sumP > 0 ? str.tostring(sumG / sumP, "#.##") : "∞", sumG >= sumP ? VERDE : ROJO)
+        celda(tEst, 0, 4, "Media diaria (R)", color.white)
+        celda(tEst, 1, 4, signo(media_, "#.##"), media_ >= 0 ? VERDE : ROJO)
+        celda(tEst, 0, 5, "Desv. estándar (R)", color.white)
+        celda(tEst, 1, 5, str.tostring(sd, "#.##"), color.white)
+        celda(tEst, 0, 6, "Asimetría", color.white)
+        celda(tEst, 1, 6, na(asim) ? "—" : str.tostring(asim, "#.##") + (asim >= 0 ? " → cola dcha" : " → cola izq"), color.white)
+        celda(tEst, 0, 7, "Curtosis (exceso)", color.white)
+        celda(tEst, 1, 7, na(curt) ? "—" : str.tostring(curt, "#.##"), color.white)
+        celda(tEst, 0, 8, "% días positivos", color.white)
+        celda(tEst, 1, 8, str.tostring(100.0 * posD / nd, "#.#") + "%", color.white)
+        celda(tEst, 0, 9, "Mejor día", color.white)
+        celda(tEst, 1, 9, signo(dU.max(), "#,###") + " $ · " + signo(dR.max(), "#.##") + " R", VERDE)
+        celda(tEst, 0, 10, "Peor día", color.white)
+        celda(tEst, 1, 10, signo(dU.min(), "#,###") + " $ · " + signo(dR.min(), "#.##") + " R", ROJO)
+        celda(tEst, 0, 11, "Días extremos (>2σ)", color.white)
+        celda(tEst, 1, 11, str.tostring(ext) + " de " + str.tostring(nd), color.white)
+        celda(tEst, 0, 12, "APEX · saldo / máximo", color.white)
+        celda(tEst, 1, 12, str.tostring(saldo, "#,###") + " / " + str.tostring(pico, "#,###"), color.white)
+        celda(tEst, 0, 13, "APEX · umbral de pérdida", color.white)
+        celda(tEst, 1, 13, str.tostring(umbral, "#,###") + " (margen " + str.tostring(saldo - umbral, "#,###") + " $)", saldo - umbral > 1000 ? VERDE : ROJO)
+        celda(tEst, 0, 14, "APEX · objetivo 53.000", color.white)
+        celda(tEst, 1, 14, saldo >= strategy.initial_capital + 3000 ? "ALCANZADO" : "faltan " + str.tostring(strategy.initial_capital + 3000 - saldo, "#,###") + " $", color.white)
+        celda(tEst, 0, 15, "Contratos ahora", color.white)
+        celda(tEst, 1, 15, str.tostring(qty) + (qty < contratos ? " (bajada por −1.000 $)" : ""), color.white)
+        celda(tEst, 0, 16, "Desde", color.white)
+        celda(tEst, 1, 16, str.format_time(strategy.closedtrades.entry_time(0), "dd/MM/yyyy", TZ), color.white)
