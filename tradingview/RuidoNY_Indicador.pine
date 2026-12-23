@@ -215,6 +215,7 @@ fila(table tb, int f, string a, string b, color cb) =>
 // ── Panel 1: bandas del día (arriba a la derecha)
 var table tB = table.new(position.top_right, 3, 18, bgcolor = C_FONDO, frame_color = C_CABEZA, frame_width = 1, border_color = C_CABEZA, border_width = 1)
 if barstate.islast and verBandas
+    table.clear(tB, 0, 0, 2, 17)
     if not tfOk
         celda(tB, 0, 0, "Usa un gráfico de 5 minutos", color.orange, C_FONDO)
     else if filled < lookback or na(dayOpen) or na(prevClose)
@@ -417,6 +418,7 @@ if barstate.islast and verEsc and not compacto and fuente == "Historial del grá
 
 // Modo compacto: una sola tarjeta con lo esencial del backtest
 if barstate.islast and verEsc and compacto
+    table.clear(tE, 0, 0, 1, 19)
     table.cell(tE, 0, 0, "BACKTEST 2018-2026 · 2 MNQ", text_color = C_ORO, bgcolor = C_CABEZA, text_size = txtSize)
     table.merge_cells(tE, 0, 0, 1, 0)
     fila(tE, 1, "Win rate · Profit factor", "39,8 % · 1,22", C_TEXTO)
