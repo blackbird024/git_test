@@ -1,0 +1,164 @@
+{
+ "sin stop": {
+  "dev": {
+   "n": 927,
+   "media": 8.75,
+   "pf": 1.29
+  },
+  "val": {
+   "n": 732,
+   "media": 15.13,
+   "pf": 1.31
+  },
+  "test": {
+   "n": 427,
+   "media": 12.51,
+   "pf": 1.18
+  },
+  "fwd": {
+   "n": 59,
+   "media": 53.69,
+   "pf": 1.59
+  },
+  "peor_op": -650,
+  "max_dd": -3280,
+  "anos_pos": "8/9",
+  "stops_pct": 0.0,
+  "pasa": true
+ },
+ "stop 30 pts": {
+  "dev": {
+   "n": 1003,
+   "media": 8.45,
+   "pf": 1.32
+  },
+  "val": {
+   "n": 906,
+   "media": 11.84,
+   "pf": 1.32
+  },
+  "test": {
+   "n": 612,
+   "media": -1.7,
+   "pf": 0.96
+  },
+  "fwd": {
+   "n": 94,
+   "media": 28.94,
+   "pf": 1.63
+  },
+  "peor_op": -62,
+  "max_dd": -4021,
+  "anos_pos": "7/9",
+  "stops_pct": 49.8,
+  "pasa": true
+ },
+ "stop 50 pts": {
+  "dev": {
+   "n": 953,
+   "media": 9.06,
+   "pf": 1.31
+  },
+  "val": {
+   "n": 780,
+   "media": 15.68,
+   "pf": 1.36
+  },
+  "test": {
+   "n": 512,
+   "media": 10.28,
+   "pf": 1.18
+  },
+  "fwd": {
+   "n": 80,
+   "media": 29.35,
+   "pf": 1.43
+  },
+  "peor_op": -102,
+  "max_dd": -1928,
+  "anos_pos": "8/9",
+  "stops_pct": 29.0,
+  "pasa": true
+ },
+ "stop 75 pts": {
+  "dev": {
+   "n": 932,
+   "media": 9.45,
+   "pf": 1.32
+  },
+  "val": {
+   "n": 744,
+   "media": 16.73,
+   "pf": 1.36
+  },
+  "test": {
+   "n": 467,
+   "media": 10.39,
+   "pf": 1.16
+  },
+  "fwd": {
+   "n": 65,
+   "media": 53.15,
+   "pf": 1.67
+  },
+  "peor_op": -152,
+  "max_dd": -2188,
+  "anos_pos": "8/9",
+  "stops_pct": 15.7,
+  "pasa": true
+ },
+ "stop 100 pts": {
+  "dev": {
+   "n": 929,
+   "media": 9.14,
+   "pf": 1.31
+  },
+  "val": {
+   "n": 735,
+   "media": 16.8,
+   "pf": 1.36
+  },
+  "test": {
+   "n": 443,
+   "media": 11.96,
+   "pf": 1.17
+  },
+  "fwd": {
+   "n": 62,
+   "media": 50.9,
+   "pf": 1.58
+  },
+  "peor_op": -202,
+  "max_dd": -3114,
+  "anos_pos": "8/9",
+  "stops_pct": 8.7,
+  "pasa": true
+ },
+ "stop 150 pts": {
+  "dev": {
+   "n": 927,
+   "media": 8.29,
+   "pf": 1.27
+  },
+  "val": {
+   "n": 732,
+   "media": 15.35,
+   "pf": 1.32
+  },
+  "test": {
+   "n": 430,
+   "media": 12.42,
+   "pf": 1.18
+  },
+  "fwd": {
+   "n": 59,
+   "media": 48.47,
+   "pf": 1.5
+  },
+  "peor_op": -302,
+  "max_dd": -3237,
+  "anos_pos": "8/9",
+  "stops_pct": 3.3,
+  "pasa": true
+ }
+}
