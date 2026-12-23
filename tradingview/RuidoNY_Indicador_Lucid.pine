@@ -1,0 +1,485 @@
+//@version=6
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════
+//  ZONA DE RUIDO NY · ESCÁNER EN VIVO  (MNQ1!, gráfico de 1, 3, 5, 15 o 30 minutos; validado en 5 minutos)
+//  Reglas del laboratorio (Zarattini, Aziz y Barbon 2024): ruido de 14 días por vela de 5 min; al cierre de cada media
+//  hora (16:00 … 21:30 Italia/España) cierre fuera de la banda → entrada a favor; sale si vuelve a la zona o cruza la
+//  media del día; stop 50 · objetivo 100 (1:2); cierre a las 21:55. Reentradas permitidas, una posición a la vez.
+//  Diseño: tema oscuro/claro, modo compacto, revisiones marcadas, sesión sombreada y resultado del día.
+//  Las bandas se dibujan en tramos horizontales de media hora: el nivel que cuenta en la siguiente revisión.
+//  Comprobado en el laboratorio (run_ruido_indicador_check.py): misma lógica que el backtest NQ 2018-2026.
+//  Revisión cada 30 min o cada hora; salida por banda o solo OCO. Alertas: crea UNA alerta «Ruido NY» → «Cualquier llamada a alert()».
+//  Estadísticas: «Backtest 2018-2026» = 9 años del laboratorio para stop 50 o 75 con objetivo 100 (escalado a los contratos);
+//                «Historial del gráfico» = operaciones que el escáner marca en lo que TradingView tiene cargado.
+//  VERSIÓN LUCIDFLEX 50K: stop 75 · objetivo 100 · salida por banda · 1 MNQ (laboratorio: aprueba 68 %, pierde 0 %).
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════
+indicator("Zona de ruido NY · escáner · LucidFlex 50K", "Ruido NY Lucid", overlay = true, max_labels_count = 500, max_lines_count = 500, max_boxes_count = 500)
+
+TZ = "America/New_York"
+g1 = "Reglas"
+lookback  = input.int(14, "Días para medir el ruido", minval = 5, group = g1)
+stopPts   = input.float(75, "Stop (puntos)", minval = 1, group = g1)
+objPts    = input.float(100, "Objetivo (puntos, 0 = sin objetivo)", minval = 0, group = g1)
+usarMedia = input.bool(true, "Salir también si cruza la media del día", group = g1)
+salBanda  = input.bool(true, "Salir si vuelve a la zona (desmarcado: solo OCO stop / objetivo)", group = g1)
+revisar   = input.string("Cada 30 min", "Revisar la banda", options = ["Cada 30 min", "Cada hora (y media: 16:30, 17:30…)", "Cada hora (en punto: 16:00, 17:00…)"], group = g1)
+g2 = "Cuenta"
+contratos = input.int(1, "Contratos (MNQ)", minval = 1, group = g2)
+bajaSi    = input.float(0, "Mitad de contratos si el saldo cae ($ desde el máximo, 0 = nunca)", minval = 0, group = g2)
+capIni    = input.float(50000, "Capital inicial", group = g2)
+costePts  = input.float(1.75, "Costes por operación (puntos)", minval = 0, group = g2)
+g3 = "Paneles"
+fuente    = input.string("Backtest 2018-2026 (laboratorio)", "Estadísticas", options = ["Backtest 2018-2026 (laboratorio)", "Historial del gráfico"], group = g3)
+tablaBT   = input.string("Últimos 12 meses", "Tabla del backtest", options = ["Últimos 12 meses", "Por años"], group = g3)
+verBandas = input.bool(true, "Panel con las bandas del día", group = g3)
+verEsc    = input.bool(true, "Paneles del escáner", group = g3)
+verCajas  = input.bool(true, "Cajas de riesgo / objetivo en cada operación", group = g3)
+verEtq    = input.bool(false, "Etiquetas de cada operación (entrada / TP / SL)", group = g3)
+verDia    = input.bool(true, "Resultado del día al cierre", group = g3)
+tam       = input.string("Pequeño", "Tamaño del texto", options = ["Diminuto", "Pequeño", "Normal"], group = g3)
+tema      = input.string("Oscuro", "Tema de los paneles", options = ["Oscuro", "Claro"], group = g3)
+modo      = input.string("Completo", "Paneles", options = ["Completo", "Compacto"], group = g3)
+verSesion = input.bool(true, "Sombrear la sesión de NY y marcar las revisiones", group = g3)
+
+paso   = revisar == "Cada 30 min" ? 30 : 60
+fase   = revisar == "Cada 30 min" ? 570 : revisar == "Cada hora (en punto: 16:00, 17:00…)" ? 600 : 630
+primer = fase == 570 ? 600 : fase
+ultimo = primer + paso * int((930 - primer) / paso)
+esChk(int m) => m >= primer and m <= ultimo and (m - fase) % paso == 0
+
+// ── Paleta
+color C_VERDE  = #26a69a
+color C_ROJO   = #ef5350
+oscuro = tema == "Oscuro"
+color C_FONDO  = oscuro ? #131722 : #ffffff
+color C_CABEZA = oscuro ? #1e222d : #eef1f6
+color C_FILA   = oscuro ? #191d28 : #f7f8fa
+color C_TEXTO  = oscuro ? #d1d4dc : #131722
+color C_TENUE  = #787b86
+color C_ORO    = #f0b429
+compacto = modo == "Compacto"
+txtSize = tam == "Diminuto" ? size.tiny : tam == "Normal" ? size.normal : size.small
+
+// ── Bandas de ruido
+// Funciona en 1, 3, 5, 15 y 30 min: los cierres de las revisiones (10:00, 10:30…) son los mismos en todas
+tfm    = timeframe.multiplier
+tfOk   = timeframe.isminutes and 30 % tfm == 0
+nCols  = int(390 / math.max(tfm, 1))
+finMin = tfm <= 5 ? 955 : 960
+inRth  = not na(time(timeframe.period, "0930-1600", TZ))
+mins   = hour(time, TZ) * 60 + minute(time, TZ)
+endMin = mins + tfm
+newDay = inRth and not inRth[1]
+k      = int(math.floor((mins - 570) / math.max(tfm, 1)))
+
+var matrix<float> hist = matrix.new<float>(lookback, nCols, na)
+var array<float> today = array.new<float>(nCols, na)
+var array<float> sig   = array.new<float>(nCols, na)
+var int   slot = 0
+var int   filled = 0
+var int   barsToday = 0
+var float dayOpen = na
+var float prevClose = na
+var float lastRth = na
+var float sumTyp = 0.0
+
+if tfOk and newDay
+    if barsToday == nCols
+        for c = 0 to nCols - 1
+            hist.set(slot, c, today.get(c))
+        slot   := (slot + 1) % lookback
+        filled := math.min(filled + 1, lookback)
+    today.fill(na)
+    barsToday := 0
+    prevClose := lastRth
+    dayOpen   := open
+    sumTyp    := 0.0
+    if filled >= lookback
+        for c = 0 to nCols - 1
+            float s = 0.0
+            int   n = 0
+            for r = 0 to lookback - 1
+                v = hist.get(r, c)
+                if not na(v)
+                    s += v
+                    n += 1
+            sig.set(c, n > 0 ? s / n : na)
+
+float ub = na
+float lb = na
+float media = na
+if tfOk and inRth and k >= 0 and k < nCols
+    today.set(k, math.abs(close / dayOpen - 1))
+    barsToday += 1
+    lastRth := close
+    sumTyp  += hlc3
+    media   := sumTyp / barsToday
+    if filled >= lookback and not na(prevClose) and not na(sig.get(k))
+        ub := math.max(dayOpen, prevClose) * (1 + sig.get(k))
+        lb := math.min(dayOpen, prevClose) * (1 - sig.get(k))
+
+// Bandas en tramos horizontales: en cada media hora se dibuja el nivel con el que se decidirá al cierre de esa media hora
+float ubH = na
+float lbH = na
+if tfOk and inRth and filled >= lookback and not na(prevClose) and endMin <= ultimo
+    int mChk = fase + paso * int(math.ceil((endMin - fase) / paso))
+    mChk := math.max(primer, math.min(ultimo, mChk))
+    int kChk = int((mChk - 570) / tfm) - 1
+    if not na(sig.get(kChk))
+        ubH := math.max(dayOpen, prevClose) * (1 + sig.get(kChk))
+        lbH := math.min(dayOpen, prevClose) * (1 - sig.get(kChk))
+pU = plot(ubH, "Banda superior", color.new(C_VERDE, 0), 2, plot.style_steplinebr)
+pL = plot(lbH, "Banda inferior", color.new(C_ROJO, 0), 2, plot.style_steplinebr)
+plot(usarMedia ? media : na, "Media del día", color.new(C_TENUE, 35), 1, plot.style_linebr)
+fill(pU, pL, ubH, lbH, color.new(C_VERDE, 90), color.new(C_ROJO, 90), "Zona de ruido")
+esRevision = tfOk and inRth and esChk(endMin) and not na(ub)
+plotshape(verSesion and esRevision ? ub : na, "Revisión (sup.)", shape.circle, location.absolute, color.new(C_VERDE, 0), size = size.tiny)
+plotshape(verSesion and esRevision ? lb : na, "Revisión (inf.)", shape.circle, location.absolute, color.new(C_ROJO, 0), size = size.tiny)
+bgcolor(verSesion and tfOk and inRth and endMin <= 960 ? color.new(#2962ff, 96) : na, title = "Sesión de NY")
+
+// ── Operaciones
+var int   pos = 0
+var float ent = na
+var float sl = na
+var float tp = na
+var int   tEnt = 0
+var int   qtyEnt = 0
+var box   bRiesgo = na
+var box   bObjetivo = na
+var array<float> resU = array.new<float>()
+var array<float> resR = array.new<float>()
+var array<int>   resT = array.new<int>()
+var array<float> cuenta = array.from(capIni, capIni, 0.0)   // [saldo, máximo, resultado del día]
+fmt(float x) => str.tostring(x, format.mintick)
+usdTxt(float u) => (u >= 0 ? "+" : "−") + str.tostring(math.abs(u), "#,###") + " $"
+
+cerrarPos(string motivo, float px) =>
+    float pts = pos * (px - ent) - costePts
+    float usd = pts * syminfo.pointvalue * qtyEnt
+    resU.push(usd)
+    resR.push(pts / stopPts)
+    resT.push(tEnt)
+    float sal = cuenta.get(0) + usd
+    cuenta.set(0, sal)
+    cuenta.set(1, math.max(cuenta.get(1), sal))
+    cuenta.set(2, cuenta.get(2) + usd)
+    if not na(bRiesgo)
+        box.set_right(bRiesgo, bar_index)
+        box.set_right(bObjetivo, bar_index)
+    color col = motivo == "TP" ? C_VERDE : motivo == "SL" ? C_ROJO : usd > 0 ? color.new(C_VERDE, 30) : color.new(C_TENUE, 0)
+    if verEtq
+        label.new(bar_index, pos == 1 ? high : low, motivo + "  " + usdTxt(usd), color = col, textcolor = color.white, size = size.tiny,
+                  style = pos == 1 ? label.style_label_down : label.style_label_up)
+    string accion = motivo == "SALIDA" ? "CIERRA A MERCADO (volvió a la zona)" : motivo == "CIERRE" ? "CIERRA TODO A MERCADO (fin de sesión)" : motivo == "TP" ? "objetivo alcanzado (la OCO ya cerró)" : "stop tocado (la OCO ya cerró)"
+    alert("Ruido NY · " + accion + " · " + (pos == 1 ? "largo" : "corto") + " a " + fmt(px) + " · " + usdTxt(usd), alert.freq_once_per_bar)
+
+if tfOk and inRth and pos != 0
+    if not na(bRiesgo)
+        box.set_right(bRiesgo, bar_index)
+        box.set_right(bObjetivo, bar_index)
+    bool tocaSl = pos == 1 ? low <= sl : high >= sl
+    bool tocaTp = objPts > 0 and (pos == 1 ? high >= tp : low <= tp)
+    if tocaSl
+        cerrarPos("SL", sl)
+        pos := 0
+    else if tocaTp
+        cerrarPos("TP", tp)
+        pos := 0
+
+isCheck = tfOk and inRth and not na(ub) and esChk(endMin)
+if isCheck and barstate.isconfirmed
+    bool sale = salBanda and ((pos == 1 and close < (usarMedia ? math.max(ub, media) : ub)) or (pos == -1 and close > (usarMedia ? math.min(lb, media) : lb)))
+    if sale
+        cerrarPos("SALIDA", close)
+        pos := 0
+    if pos == 0 and (close > ub or close < lb)
+        pos    := close > ub ? 1 : -1
+        ent    := close
+        tEnt   := time
+        qtyEnt := bajaSi > 0 and cuenta.get(1) - cuenta.get(0) >= bajaSi ? math.max(1, int(contratos / 2)) : contratos
+        sl     := ent - pos * stopPts
+        tp     := ent + pos * (objPts > 0 ? objPts : stopPts * 2)
+        bRiesgo   := na
+        bObjetivo := na
+        if verCajas
+            bRiesgo   := box.new(bar_index, math.max(ent, sl), bar_index + 1, math.min(ent, sl), border_color = color.new(C_ROJO, 60), bgcolor = color.new(C_ROJO, 85))
+            bObjetivo := box.new(bar_index, math.max(ent, tp), bar_index + 1, math.min(ent, tp), border_color = color.new(C_VERDE, 60), bgcolor = color.new(C_VERDE, 85))
+        if verEtq
+            label.new(bar_index, pos == 1 ? low : high, (pos == 1 ? "▲ " : "▼ ") + str.tostring(qtyEnt), color = pos == 1 ? C_VERDE : C_ROJO,
+                      textcolor = color.white, size = size.tiny, style = pos == 1 ? label.style_label_up : label.style_label_down,
+                      tooltip = (pos == 1 ? "LONG " : "SHORT ") + str.tostring(qtyEnt) + " MNQ · entrada " + fmt(ent) + " · SL " + fmt(sl) + " · TP " + fmt(tp))
+        alert("Ruido NY · " + (pos == 1 ? "COMPRA " : "VENTA ") + str.tostring(qtyEnt) + " MNQ a mercado ~" + fmt(ent) + " · OCO: SL " + fmt(sl) + (objPts > 0 ? " · TP " + fmt(tp) : "") + " (" + str.tostring(stopPts, "#") + "/" + str.tostring(objPts, "#") + " pts)", alert.freq_once_per_bar_close)
+
+if tfOk and inRth and endMin == finMin and pos != 0 and barstate.isconfirmed
+    cerrarPos("CIERRE", close)
+    pos := 0
+// Resumen del día al cierre de la sesión
+if verDia and tfOk and inRth and endMin == 960 and barstate.isconfirmed and cuenta.get(2) != 0
+    float dia = cuenta.get(2)
+    label.new(bar_index, high, "DÍA  " + usdTxt(dia), color = color.new(dia > 0 ? C_VERDE : C_ROJO, 0), textcolor = color.white,
+              size = txtSize, style = label.style_label_left)
+if newDay
+    pos := 0
+    cuenta.set(2, 0.0)
+
+// ── Utilidades de tabla
+celda(table tb, int c, int f, string txt, color tx, color bg) =>
+    table.cell(tb, c, f, txt, text_color = tx, bgcolor = bg, text_size = txtSize, text_halign = text.align_center)
+fondo(int f) => f % 2 == 0 ? C_FILA : C_FONDO
+colRes(float x) => x >= 0 ? color.new(C_VERDE, 55) : color.new(C_ROJO, 55)
+signo(float x, string fm) => (x >= 0 ? "+" : "") + str.tostring(x, fm)
+fila(table tb, int f, string a, string b, color cb) =>
+    celda(tb, 0, f, a, C_TENUE, fondo(f))
+    celda(tb, 1, f, b, cb, fondo(f))
+
+// ── Panel 1: bandas del día (arriba a la derecha)
+var table tB = table.new(position.top_right, 3, 18, bgcolor = C_FONDO, frame_color = C_CABEZA, frame_width = 1, border_color = C_CABEZA, border_width = 1)
+if barstate.islast and verBandas
+    table.clear(tB, 0, 0, 2, 17)
+    if not tfOk
+        celda(tB, 0, 0, "Usa un gráfico de 1, 3, 5, 15 o 30 minutos", color.orange, C_FONDO)
+    else if filled < lookback or na(dayOpen) or na(prevClose)
+        celda(tB, 0, 0, "Calentando " + str.tostring(filled) + "/" + str.tostring(lookback) + " días", C_TEXTO, C_FONDO)
+    else
+        float top = math.max(dayOpen, prevClose)
+        float bot = math.min(dayOpen, prevClose)
+        int y  = year(time, TZ)
+        int mo = month(time, TZ)
+        int d  = dayofmonth(time, TZ)
+        table.cell(tB, 0, 0, "ZONA DE RUIDO NY  ·  " + str.format_time(time, "dd/MM", TZ), text_color = C_ORO, bgcolor = C_CABEZA, text_size = txtSize)
+        table.merge_cells(tB, 0, 0, 2, 0)
+        celda(tB, 0, 1, "HORA", C_TENUE, C_CABEZA)
+        celda(tB, 1, 1, "▲ BANDA", C_VERDE, C_CABEZA)
+        celda(tB, 2, 1, "▼ BANDA", C_ROJO, C_CABEZA)
+        int fr = 2
+        bool yaProx = false
+        for i = 0 to 11
+            int m  = 600 + 30 * i
+            if not esChk(m)
+                continue
+            int kk = int((m - 570) / tfm) - 1
+            int ts = timestamp(TZ, y, mo, d, int(m / 60), m % 60)
+            bool pasada = inRth and endMin > m
+            bool proxima = inRth and not pasada and not yaProx
+            yaProx := yaProx or proxima
+            color bg = proxima ? color.new(C_ORO, 70) : fondo(i)
+            if not compacto or proxima
+                celda(tB, 0, fr, (proxima ? "► " : "") + str.format_time(ts, "HH:mm", "Europe/Rome"), pasada ? C_TENUE : C_TEXTO, bg)
+                celda(tB, 1, fr, fmt(top * (1 + sig.get(kk))), pasada ? C_TENUE : C_VERDE, bg)
+                celda(tB, 2, fr, fmt(bot * (1 - sig.get(kk))), pasada ? C_TENUE : C_ROJO, bg)
+                fr += 1
+        color cPos = pos == 1 ? C_VERDE : pos == -1 ? C_ROJO : C_TENUE
+        table.cell(tB, 0, fr, pos == 1 ? "● LONG " + str.tostring(qtyEnt) + " MNQ" : pos == -1 ? "● SHORT " + str.tostring(qtyEnt) + " MNQ" : "○ SIN POSICIÓN",
+                   text_color = color.white, bgcolor = color.new(cPos, 20), text_size = txtSize)
+        table.merge_cells(tB, 0, fr, 2, fr)
+        if pos != 0
+            celda(tB, 0, fr + 1, "Entrada " + fmt(ent), C_TEXTO, C_CABEZA)
+            celda(tB, 1, fr + 1, "TP " + fmt(tp), C_VERDE, C_CABEZA)
+            celda(tB, 2, fr + 1, "SL " + fmt(sl), C_ROJO, C_CABEZA)
+        else
+            celda(tB, 0, fr + 1, "Apertura " + fmt(dayOpen), C_TENUE, C_CABEZA)
+            celda(tB, 1, fr + 1, "Ayer " + fmt(prevClose), C_TENUE, C_CABEZA)
+            celda(tB, 2, fr + 1, "Hoy " + usdTxt(cuenta.get(2)), cuenta.get(2) >= 0 ? C_VERDE : C_ROJO, C_CABEZA)
+
+// ── Paneles 2 y 3: escáner (abajo a la izquierda: años o meses; abajo a la derecha: estadísticas)
+var table tM = table.new(position.bottom_left, 3, 20, bgcolor = C_FONDO, frame_color = C_CABEZA, frame_width = 1, border_color = C_CABEZA, border_width = 1)
+var table tE = table.new(position.bottom_right, 2, 20, bgcolor = C_FONDO, frame_color = C_CABEZA, frame_width = 1, border_color = C_CABEZA, border_width = 1)
+
+// Datos del laboratorio (NQ 2018-01 → 2026-12-22, misma lógica que este indicador, costes incluidos), calculados para
+// stop 50 / objetivo 100 y para stop 75 / objetivo 100. Los $ están en 2 MNQ y se escalan a los contratos elegidos.
+bool c75   = stopPts == 75 and objPts == 100
+bool c50   = stopPts == 50 and objPts == 100
+bool hayBT = c75 or c50
+float esc  = contratos / 2.0
+if barstate.islast and verEsc and not compacto and fuente == "Backtest 2018-2026 (laboratorio)"
+    table.clear(tM, 0, 0, 2, 19)
+    table.clear(tE, 0, 0, 1, 19)
+    if not hayBT
+        celda(tE, 0, 0, "Backtest del laboratorio solo para stop 50 u 75 con objetivo 100", color.orange, C_CABEZA)
+        celda(tE, 0, 1, "Pon Estadísticas → «Historial del gráfico» para ver esta configuración", C_TEXTO, C_FONDO)
+    else
+        bool porMeses = tablaBT == "Últimos 12 meses"
+        array<string> nombres = porMeses ? array.from("Ene 2026", "Feb 2026", "Mar 2026", "Abr 2026", "May 2026", "Jun 2026", "Jul 2026", "Ago 2026", "Sep 2026", "Oct 2026", "Nov 2026", "Dic 2026*") : array.from("2018", "2019", "2020", "2021", "2022", "2023", "2024", "2025", "2026")
+        array<float> wr = porMeses ? (c75 ? array.from(30.0, 42.6, 57.7, 39.1, 42.0, 55.6, 41.3, 55.0, 46.7, 46.3, 47.8, 42.9) : array.from(28.6, 38.2, 34.4, 33.3, 36.5, 45.6, 34.0, 52.4, 47.1, 40.0, 47.1, 28.0)) : (c75 ? array.from(39.9, 29.8, 42.0, 45.7, 47.0, 46.7, 44.3, 44.8, 45.4) : array.from(39.8, 30.1, 40.4, 42.0, 41.2, 44.9, 40.3, 38.9, 39.3))
+        array<float> usd = porMeses ? (c75 ? array.from(-2781.0, 1328.0, 1446.0, -525.0, -479.0, 3839.0, -422.0, 1547.0, 1482.0, 1261.0, 1657.0, -98.0) : array.from(-1834.0, 1185.0, -162.0, -516.0, 265.0, 3198.0, 171.0, 1540.0, 1563.0, 957.0, 4420.0, -904.0)) : (c75 ? array.from(6494.0, -1268.0, 6407.0, 7694.0, 13732.0, 6015.0, 5835.0, 7647.0, 8255.0) : array.from(7142.0, -1275.0, 7871.0, 6469.0, 9962.0, 6533.0, 4876.0, 6956.0, 9883.0))
+        array<int> ops = porMeses ? (c75 ? array.from(40, 47, 26, 23, 50, 54, 46, 20, 30, 41, 69, 21) : array.from(42, 55, 32, 24, 52, 57, 50, 21, 34, 50, 70, 25)) : (c75 ? array.from(243, 255, 288, 293, 368, 285, 343, 384, 467) : array.from(244, 256, 297, 317, 408, 296, 377, 411, 512))
+        int nFil = nombres.size()
+        float tot12 = 0.0
+        int pos12 = 0
+        celda(tM, 0, 0, porMeses ? "MES" : "AÑO", C_TEXTO, C_CABEZA)
+        celda(tM, 1, 0, "WIN RATE", C_TEXTO, C_CABEZA)
+        celda(tM, 2, 0, "RESULTADO (" + str.tostring(contratos) + " MNQ)", C_TEXTO, C_CABEZA)
+        for i = 0 to nFil - 1
+            float u = usd.get(i) * esc
+            tot12 += u
+            pos12 += u > 0 ? 1 : 0
+            celda(tM, 0, i + 1, nombres.get(i), C_TEXTO, fondo(i))
+            celda(tM, 1, i + 1, str.tostring(wr.get(i), "#.0") + "%  (" + str.tostring(ops.get(i)) + ")", C_TEXTO, fondo(i))
+            celda(tM, 2, i + 1, usdTxt(u) + (porMeses ? " · " + signo(100 * u / capIni, "#.0") + "%" : ""), color.white, colRes(u))
+        int f0 = nFil + 1
+        if porMeses
+            celda(tM, 0, f0, "Total 12 meses", C_TENUE, C_CABEZA)
+            celda(tM, 1, f0, str.tostring(pos12) + " de 12 meses +", C_TEXTO, C_CABEZA)
+            celda(tM, 2, f0, usdTxt(tot12) + " · " + signo(100 * tot12 / capIni, "#.0") + "%", tot12 >= 0 ? C_VERDE : C_ROJO, C_CABEZA)
+            f0 += 1
+        float ddBT  = (c75 ? -3550.0 : -3223.0) * esc
+        float totBT = (c75 ? 60811.0 : 58417.0) * esc
+        celda(tM, 0, f0, "Peor racha SL (9 años)", C_TENUE, C_FONDO)
+        celda(tM, 1, f0, "13 seguidas", C_ROJO, C_FONDO)
+        celda(tM, 2, f0, "peor caída " + usdTxt(ddBT), C_ROJO, C_FONDO)
+        celda(tM, 0, f0 + 1, "Ganancia 2018-2026", C_TENUE, C_FILA)
+        celda(tM, 1, f0 + 1, usdTxt(totBT), C_VERDE, C_FILA)
+        celda(tM, 2, f0 + 1, str.tostring(capIni, "#,###") + " → " + str.tostring(capIni + totBT, "#,###") + " $", C_VERDE, C_FILA)
+
+        celda(tE, 0, 0, "BACKTEST 2018-2026 · " + (c75 ? "75/100" : "50/100"), C_TEXTO, C_CABEZA)
+        celda(tE, 1, 0, c75 ? "1.272 días · 2.926 ops" : "1.272 días · 3.118 ops", C_TEXTO, C_CABEZA)
+        fila(tE, 1, "Win rate", c75 ? "43,4 %" : "39,8 %", C_TEXTO)
+        fila(tE, 2, "Expectancy / trade", c75 ? "+0,07 R" : "+0,09 R", C_VERDE)
+        fila(tE, 3, "Profit factor", c75 ? "1,23" : "1,22", C_VERDE)
+        fila(tE, 4, "Media diaria (R)", c75 ? "+0,16" : "+0,23", C_VERDE)
+        fila(tE, 5, "Desv. estándar (R)", c75 ? "1,27" : "1,80", C_TEXTO)
+        fila(tE, 6, "Asimetría", c75 ? "1,56 → cola dcha" : "1,66 → cola dcha", C_VERDE)
+        fila(tE, 7, "Curtosis (exceso)", c75 ? "6,34" : "7,32", C_TEXTO)
+        fila(tE, 8, "% días positivos", c75 ? "45,2 %" : "43,4 %", C_TEXTO)
+        fila(tE, 9, "Mejor día", usdTxt((c75 ? 2923.0 : 2916.0) * esc) + (c75 ? " · +9,7 R" : " · +14,6 R"), C_VERDE)
+        fila(tE, 10, "Peor día", usdTxt((c75 ? -1142.0 : -1077.0) * esc) + (c75 ? " · −3,8 R" : " · −5,4 R"), C_ROJO)
+        fila(tE, 11, "Días extremos (>2σ)", c75 ? "56 de 1.272" : "62 de 1.272", C_TEXTO)
+        fila(tE, 12, "Años / meses positivos", c75 ? "8 de 9 · 72 de 108" : "8 de 9 · 70 de 108", C_VERDE)
+        fila(tE, 13, c75 ? "LucidFlex 50K (1 MNQ)" : "APEX 50K (2→1 MNQ)", c75 ? "aprueba 68 % · pierde 0 %" : "aprueba 79-81 % · pierde 3-6 %", C_TEXTO)
+        if not (paso == 30 and salBanda)
+            // Laboratorio, stop 50 / objetivo 100, por MNQ: [ganancia 2018-2026, peor caída]
+            float gA = 0.0
+            float dA = 0.0
+            if paso == 30
+                gA := 32210.0
+                dA := -2170.0
+            else if fase == 630
+                gA := salBanda ? 22006.0 : 21238.0
+                dA := salBanda ? -2390.0 : -2545.0
+            else
+                gA := salBanda ? 22350.0 : 21257.0
+                dA := salBanda ? -2554.0 : -2470.0
+            fila(tE, 14, "Ojo: tablas = cada 30 min con banda", "tu configuración abajo", color.orange)
+            fila(tE, 15, "Tu configuración (50/100)", c50 ? usdTxt(gA * contratos) + " · peor caída " + usdTxt(dA * contratos) : "sin datos (usa stop 50)", c50 ? C_TEXTO : color.orange)
+
+if barstate.islast and verEsc and not compacto and fuente == "Historial del gráfico"
+    int n = resU.size()
+    if n == 0
+        celda(tE, 0, 0, "Sin operaciones en el historial cargado", C_TEXTO, C_CABEZA)
+    else
+        array<string> meses = array.from("Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic")
+        float cap = capIni
+        float pk = capIni
+        float peorDD = 0.0
+        int racha = 0
+        int peorRacha = 0
+        int gan = 0
+        float sumG = 0.0
+        float sumP = 0.0
+        array<int>   mK = array.new<int>()
+        array<int>   mN = array.new<int>()
+        array<int>   mG = array.new<int>()
+        array<float> mU = array.new<float>()
+        array<float> mC = array.new<float>()
+        array<int>   dK = array.new<int>()
+        array<float> dR = array.new<float>()
+        array<float> dU = array.new<float>()
+        for i = 0 to n - 1
+            float u = resU.get(i)
+            float r = resR.get(i)
+            int   tt = resT.get(i)
+            int mk = year(tt, TZ) * 100 + month(tt, TZ)
+            if mK.size() == 0 or mK.last() != mk
+                mK.push(mk)
+                mN.push(0)
+                mG.push(0)
+                mU.push(0.0)
+                mC.push(cap)
+            int j = mK.size() - 1
+            mN.set(j, mN.get(j) + 1)
+            mU.set(j, mU.get(j) + u)
+            cap += u
+            if u > 0
+                mG.set(j, mG.get(j) + 1)
+                gan += 1
+                sumG += u
+                racha := 0
+            else
+                sumP -= u
+                racha += 1
+                peorRacha := math.max(peorRacha, racha)
+            pk := math.max(pk, cap)
+            peorDD := math.min(peorDD, cap - pk)
+            int dk = year(tt, TZ) * 10000 + month(tt, TZ) * 100 + dayofmonth(tt, TZ)
+            if dK.size() == 0 or dK.last() != dk
+                dK.push(dk)
+                dR.push(r)
+                dU.push(u)
+            else
+                dR.set(dR.size() - 1, dR.last() + r)
+                dU.set(dU.size() - 1, dU.last() + u)
+        celda(tM, 0, 0, "MES", C_TEXTO, C_CABEZA)
+        celda(tM, 1, 0, "WIN RATE", C_TEXTO, C_CABEZA)
+        celda(tM, 2, 0, "RESULTADO", C_TEXTO, C_CABEZA)
+        int fi = 1
+        for j = math.max(0, mK.size() - 12) to mK.size() - 1
+            int mk = mK.get(j)
+            float u = mU.get(j)
+            celda(tM, 0, fi, meses.get(mk % 100 - 1) + " " + str.tostring(int(mk / 100)), C_TEXTO, fondo(fi))
+            celda(tM, 1, fi, str.tostring(100.0 * mG.get(j) / mN.get(j), "#.0") + "%  (" + str.tostring(mN.get(j)) + ")", C_TEXTO, fondo(fi))
+            celda(tM, 2, fi, usdTxt(u) + " · " + signo(100 * u / mC.get(j), "#.##") + "%", color.white, colRes(u))
+            fi += 1
+        celda(tM, 0, fi, "Peor racha SL", C_TENUE, C_CABEZA)
+        celda(tM, 1, fi, str.tostring(peorRacha) + " seguidas", C_ROJO, C_CABEZA)
+        celda(tM, 2, fi, "", C_TENUE, C_CABEZA)
+        celda(tM, 0, fi + 1, "Peor drawdown", C_TENUE, C_FONDO)
+        celda(tM, 1, fi + 1, usdTxt(peorDD), C_ROJO, C_FONDO)
+        celda(tM, 2, fi + 1, "antes de recuperar", C_TENUE, C_FONDO)
+        celda(tM, 0, fi + 2, "Capital final", C_TENUE, C_FILA)
+        celda(tM, 1, fi + 2, str.tostring(cap, "#,###") + " $", cap >= capIni ? C_VERDE : C_ROJO, C_FILA)
+        celda(tM, 2, fi + 2, usdTxt(cap - capIni) + " (" + signo(100 * (cap - capIni) / capIni, "#.##") + "%)", cap >= capIni ? C_VERDE : C_ROJO, C_FILA)
+
+        int nd = dR.size()
+        float med = dR.avg()
+        float sd = nd > 1 ? dR.stdev() : 0.0
+        float m3 = 0.0
+        float m4 = 0.0
+        int posD = 0
+        int ext = 0
+        for x in dR
+            m3 += math.pow(x - med, 3)
+            m4 += math.pow(x - med, 4)
+            if x > 0
+                posD += 1
+            if sd > 0 and math.abs(x - med) > 2 * sd
+                ext += 1
+        float sal = cuenta.get(0)
+        float pico = cuenta.get(1)
+        float umbral = math.min(pico - 2000, capIni)
+        celda(tE, 0, 0, "HISTORIAL DEL GRÁFICO", C_TEXTO, C_CABEZA)
+        celda(tE, 1, 0, str.tostring(nd) + " días · " + str.tostring(n) + " ops", C_TEXTO, C_CABEZA)
+        fila(tE, 1, "Win rate", str.tostring(100.0 * gan / n, "#.0") + " %", C_TEXTO)
+        fila(tE, 2, "Expectancy / trade", signo(resR.avg(), "#.##") + " R", resR.avg() >= 0 ? C_VERDE : C_ROJO)
+        fila(tE, 3, "Profit factor", sumP > 0 ? str.tostring(sumG / sumP, "#.##") : "∞", sumG >= sumP ? C_VERDE : C_ROJO)
+        fila(tE, 4, "Media diaria (R)", signo(med, "#.##"), med >= 0 ? C_VERDE : C_ROJO)
+        fila(tE, 5, "Desv. estándar (R)", str.tostring(sd, "#.##"), C_TEXTO)
+        fila(tE, 6, "Asimetría", sd > 0 ? str.tostring(m3 / nd / math.pow(sd, 3), "#.##") : "—", C_TEXTO)
+        fila(tE, 7, "Curtosis (exceso)", sd > 0 ? str.tostring(m4 / nd / math.pow(sd, 4) - 3, "#.##") : "—", C_TEXTO)
+        fila(tE, 8, "% días positivos", str.tostring(100.0 * posD / nd, "#.0") + " %", C_TEXTO)
+        fila(tE, 9, "Mejor día", usdTxt(dU.max()) + " · " + signo(dR.max(), "#.##") + " R", C_VERDE)
+        fila(tE, 10, "Peor día", usdTxt(dU.min()) + " · " + signo(dR.min(), "#.##") + " R", C_ROJO)
+        fila(tE, 11, "Días extremos (>2σ)", str.tostring(ext) + " de " + str.tostring(nd), C_TEXTO)
+        fila(tE, 12, "Lucid · saldo / máximo", str.tostring(sal, "#,###") + " / " + str.tostring(pico, "#,###"), C_TEXTO)
+        fila(tE, 13, "Lucid · umbral (margen)", str.tostring(umbral, "#,###") + " (" + str.tostring(sal - umbral, "#,###") + " $)", sal - umbral > 1000 ? C_VERDE : C_ROJO)
+        fila(tE, 14, "Lucid · objetivo +3.000", sal >= capIni + 3000 ? "ALCANZADO" : "faltan " + str.tostring(capIni + 3000 - sal, "#,###") + " $", C_TEXTO)
+        fila(tE, 15, "Desde", str.format_time(resT.get(0), "dd/MM/yyyy", TZ), C_TEXTO)
+
+// Modo compacto: una sola tarjeta con lo esencial del backtest
+if barstate.islast and verEsc and compacto
+    table.clear(tE, 0, 0, 1, 19)
+    table.cell(tE, 0, 0, "BACKTEST 2018-2026 · " + str.tostring(contratos) + " MNQ", text_color = C_ORO, bgcolor = C_CABEZA, text_size = txtSize)
+    table.merge_cells(tE, 0, 0, 1, 0)
+    fila(tE, 1, "Win rate · Profit factor", c75 ? "43,4 % · 1,23" : "39,8 % · 1,22", C_TEXTO)
+    fila(tE, 2, "Ganancia media / año", usdTxt((c75 ? 6757.0 : 6491.0) * esc), C_VERDE)
+    fila(tE, 3, "Años positivos", "8 de 9", C_VERDE)
+    fila(tE, 4, "Peor racha", "13 SL · " + usdTxt((c75 ? -3550.0 : -3223.0) * esc), C_ROJO)
+    fila(tE, 5, "Configuración", hayBT ? (c75 ? "stop 75 · objetivo 100" : "stop 50 · objetivo 100") : "sin datos de laboratorio", hayBT ? C_TEXTO : color.orange)
