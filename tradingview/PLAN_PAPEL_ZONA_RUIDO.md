@@ -21,6 +21,11 @@ pierde la cuenta 17 %, ~3,5 meses (con 1 MNQ: 69-80 % / 0 % / ~8 meses).
 ese máximo; luego otra vez 2. Simulación APEX 50K (1:2): aprueba 79-81 %, pierde la cuenta 3-6 %, ~4-4,5 meses
 (umbral 750: 70-73 % / 0 % / ~5,5 meses; 1.500: 77-78 % / 9-13 %). El umbral se eligió mirando esos tres valores.
 
+## Cuenta de papel = APEX 50K simulada
+Saldo inicial 50.000 $ en Paper Trading. Reglas de APEX que se apuntan cada día: objetivo +3.000 $; umbral de pérdida =
+saldo máximo − 2.500 $ (deja de subir en 50.100 $). Si el saldo toca el umbral, la «cuenta» se habría perdido: se anota y
+se reinicia el contador. Inicio: **lunes 28-dic-2026** (24-dic media jornada, 25-dic cerrado).
+
 ## Preparación (una vez)
 1. TradingView → Pine Editor → pegar `tradingview/RuidoNY_Stop50_Estrategia.pine` → Añadir al gráfico (MNQ1!, 5 min).
    Comprueba en Ajustes: stop 50, objetivo 100, «salir también si cruza la media» activado.
@@ -41,8 +46,8 @@ ese máximo; luego otra vez 2. Simulación APEX 50K (1:2): aprueba 79-81 %, pier
   cómo va el día.
 
 ## Diario (`laboratorio/reports/diario_papel_ruido.csv`)
-Una fila por operación: fecha, hora de la alerta, lado, precio de la señal (Probador), precio ejecutado, hora y precio
-de salida, motivo (banda/media/stop/objetivo/cierre), resultado en $, deslizamiento en ticks, ¿seguí la regla? (sí/no),
+Una fila por operación: fecha, hora de la alerta, lado, contratos (2, o 1 si estás 1.000 $ por debajo del máximo), precio de la señal (Probador), precio ejecutado, hora y precio
+de salida, motivo (banda/media/stop/objetivo/cierre), resultado en $, deslizamiento en ticks, saldo, saldo máximo, umbral APEX, ¿seguí la regla? (sí/no),
 notas. Cada viernes me lo pegas en el chat y lo comparo con el laboratorio (descargo la semana de NQ a Databento:
 céntimos, te aviso antes).
 

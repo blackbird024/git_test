@@ -1,1 +1,1 @@
-fecha,hora_alerta,lado,precio_senal,precio_ejecutado,hora_salida,precio_salida,motivo,resultado_usd,desliz_ticks,segui_regla,notas
+fecha,hora_alerta,lado,contratos,precio_senal,precio_ejecutado,hora_salida,precio_salida,motivo,resultado_usd,desliz_ticks,saldo,saldo_maximo,umbral_apex,segui_regla,notas
