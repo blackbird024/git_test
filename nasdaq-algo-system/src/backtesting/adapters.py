@@ -163,3 +163,26 @@ class FilteredNoise(NoiseStrategyGen):
                     continue
             out.append(a)
         return out
+
+
+class EMAVWAPStrategy:
+    """Adaptador del cruce EMA + VWAP: decide al cierre de cada vela de 5 min."""
+
+    def __init__(self, pre: dict, p):
+        self.pre, self.p = pre, p
+
+    def prepare(self, d, x) -> bool:
+        self.x = self.pre.get(d)
+        return self.x is not None
+
+    def on_bar(self, i, pos):
+        from src.strategies.ema_vwap import decide as dec
+        if (i + 1) % 5:
+            return []
+        act, v = dec(self.x, i // 5, pos, self.p)
+        if act == "exit":
+            return [Action("exit")]
+        if act == "enter":
+            d, stop, tgt = v
+            return [Action("enter", d, stop, tgt, f"EMA {self.p.fast}/{self.p.slow} + VWAP")]
+        return []
