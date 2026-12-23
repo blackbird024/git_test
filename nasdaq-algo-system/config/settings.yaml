@@ -1,0 +1,15 @@
+# NASDAQ ALGO SYSTEM — configuración general (fase 2: datos)
+timezone: America/New_York          # zona de referencia; los datos se guardan en UTC
+calendar: XNYS                      # calendario de sesiones (exchange_calendars), incluye medias jornadas
+session:
+  rth_start: "09:30"
+  rth_end: "16:00"
+  trading_window: ["09:30", "12:00"] # ventana pedida; ver research/reports/fase1_inspeccion.md
+data:
+  # Fuentes ya descargadas (Databento GLBX.MDP3, ohlcv-1m, contrato continuo NQ.c.0). Solo lectura.
+  sources:
+    NQ:
+      - {path: ../alpaca/.lab_cache/databento_nq_1m_2018_2024.pkl, symbol: NQ.c.0}
+      - {path: ../alpaca/.lab_cache/databento_glbx_1m.pkl, symbol: NQ.c.0}
+  processed_dir: data/processed     # parquet generado (no se sube al repositorio)
+  rollover: unadjusted              # precios sin ajustar; el cambio de instrument_id marca el vencimiento
