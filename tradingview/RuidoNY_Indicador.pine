@@ -7,7 +7,7 @@
 //  Diseño: tema oscuro/claro, modo compacto, revisiones marcadas, sesión sombreada y resultado del día.
 //  Las bandas se dibujan en tramos horizontales de media hora: el nivel que cuenta en la siguiente revisión.
 //  Comprobado en el laboratorio (run_ruido_indicador_check.py): misma lógica que el backtest NQ 2018-2026.
-//  Estadísticas: «Backtest 2018-2026» = 9 años del laboratorio (2 MNQ fijos, costes incluidos);
+//  Estadísticas: «Backtest 2018-2026» = 9 años del laboratorio para stop 50 o 75 con objetivo 100 (escalado a los contratos);
 //                «Historial del gráfico» = operaciones que el escáner marca en lo que TradingView tiene cargado.
 // ═══════════════════════════════════════════════════════════════════════════════════════════════════
 indicator("Zona de ruido NY · escáner", "Ruido NY", overlay = true, max_labels_count = 500, max_lines_count = 500, max_boxes_count = 500)
@@ -266,51 +266,67 @@ if barstate.islast and verBandas
 var table tM = table.new(position.bottom_left, 3, 20, bgcolor = C_FONDO, frame_color = C_CABEZA, frame_width = 1, border_color = C_CABEZA, border_width = 1)
 var table tE = table.new(position.bottom_right, 2, 20, bgcolor = C_FONDO, frame_color = C_CABEZA, frame_width = 1, border_color = C_CABEZA, border_width = 1)
 
+// Datos del laboratorio (NQ 2018-01 → 2026-12-22, misma lógica que este indicador, costes incluidos), calculados para
+// stop 50 / objetivo 100 y para stop 75 / objetivo 100. Los $ están en 2 MNQ y se escalan a los contratos elegidos.
+bool c75   = stopPts == 75 and objPts == 100
+bool c50   = stopPts == 50 and objPts == 100
+bool hayBT = c75 or c50
+float esc  = contratos / 2.0
 if barstate.islast and verEsc and not compacto and fuente == "Backtest 2018-2026 (laboratorio)"
-    // Laboratorio: NQ 2018-01 → 2026-12-22, misma lógica que este indicador, 2 MNQ fijos, costes incluidos.
-    // Por años o por meses (últimos 12 meses del laboratorio, hasta el 22-12-2026)
-    bool porMeses = tablaBT == "Últimos 12 meses"
-    array<string> nombres = porMeses ? array.from("Ene 2026", "Feb 2026", "Mar 2026", "Abr 2026", "May 2026", "Jun 2026", "Jul 2026", "Ago 2026", "Sep 2026", "Oct 2026", "Nov 2026", "Dic 2026*") : array.from("2018", "2019", "2020", "2021", "2022", "2023", "2024", "2025", "2026")
-    array<float>  wr  = porMeses ? array.from(28.6, 38.2, 34.4, 33.3, 36.5, 45.6, 34.0, 52.4, 47.1, 40.0, 47.1, 28.0) : array.from(39.8, 30.1, 40.4, 42.0, 41.2, 44.9, 40.3, 38.9, 39.3)
-    array<float>  usd = porMeses ? array.from(-1834.0, 1185.0, -162.0, -516.0, 265.0, 3198.0, 171.0, 1540.0, 1563.0, 957.0, 4420.0, -904.0) : array.from(7142.0, -1275.0, 7871.0, 6469.0, 9962.0, 6533.0, 4876.0, 6956.0, 9883.0)
-    array<int>    ops = porMeses ? array.from(42, 55, 32, 24, 52, 57, 50, 21, 34, 50, 70, 25) : array.from(244, 256, 297, 317, 408, 296, 377, 411, 512)
-    int nFil = nombres.size()
-    celda(tM, 0, 0, porMeses ? "MES" : "AÑO", C_TEXTO, C_CABEZA)
-    celda(tM, 1, 0, "WIN RATE", C_TEXTO, C_CABEZA)
-    celda(tM, 2, 0, "RESULTADO (2 MNQ)", C_TEXTO, C_CABEZA)
-    for i = 0 to nFil - 1
-        float u = usd.get(i)
-        celda(tM, 0, i + 1, nombres.get(i), C_TEXTO, fondo(i))
-        celda(tM, 1, i + 1, str.tostring(wr.get(i), "#.0") + "%  (" + str.tostring(ops.get(i)) + ")", C_TEXTO, fondo(i))
-        celda(tM, 2, i + 1, usdTxt(u) + (porMeses ? " · " + signo(100 * u / 50000, "#.0") + "%" : ""), color.white, colRes(u))
-    int f0 = nFil + 1
-    if porMeses
-        celda(tM, 0, f0, "Total 12 meses", C_TENUE, C_CABEZA)
-        celda(tM, 1, f0, "8 de 12 meses +", C_TEXTO, C_CABEZA)
-        celda(tM, 2, f0, "+9.883 $ · +19,8 %", C_VERDE, C_CABEZA)
-        f0 += 1
-    celda(tM, 0, f0, "Peor racha SL (9 años)", C_TENUE, C_FONDO)
-    celda(tM, 1, f0, "13 seguidas", C_ROJO, C_FONDO)
-    celda(tM, 2, f0, "peor caída −3.223 $", C_ROJO, C_FONDO)
-    celda(tM, 0, f0 + 1, "Ganancia 2018-2026", C_TENUE, C_FILA)
-    celda(tM, 1, f0 + 1, "+58.417 $", C_VERDE, C_FILA)
-    celda(tM, 2, f0 + 1, "50.000 → 108.417 $", C_VERDE, C_FILA)
+    table.clear(tM, 0, 0, 2, 19)
+    table.clear(tE, 0, 0, 1, 19)
+    if not hayBT
+        celda(tE, 0, 0, "Backtest del laboratorio solo para stop 50 u 75 con objetivo 100", color.orange, C_CABEZA)
+        celda(tE, 0, 1, "Pon Estadísticas → «Historial del gráfico» para ver esta configuración", C_TEXTO, C_FONDO)
+    else
+        bool porMeses = tablaBT == "Últimos 12 meses"
+        array<string> nombres = porMeses ? array.from("Ene 2026", "Feb 2026", "Mar 2026", "Abr 2026", "May 2026", "Jun 2026", "Jul 2026", "Ago 2026", "Sep 2026", "Oct 2026", "Nov 2026", "Dic 2026*") : array.from("2018", "2019", "2020", "2021", "2022", "2023", "2024", "2025", "2026")
+        array<float> wr = porMeses ? (c75 ? array.from(30.0, 42.6, 57.7, 39.1, 42.0, 55.6, 41.3, 55.0, 46.7, 46.3, 47.8, 42.9) : array.from(28.6, 38.2, 34.4, 33.3, 36.5, 45.6, 34.0, 52.4, 47.1, 40.0, 47.1, 28.0)) : (c75 ? array.from(39.9, 29.8, 42.0, 45.7, 47.0, 46.7, 44.3, 44.8, 45.4) : array.from(39.8, 30.1, 40.4, 42.0, 41.2, 44.9, 40.3, 38.9, 39.3))
+        array<float> usd = porMeses ? (c75 ? array.from(-2781.0, 1328.0, 1446.0, -525.0, -479.0, 3839.0, -422.0, 1547.0, 1482.0, 1261.0, 1657.0, -98.0) : array.from(-1834.0, 1185.0, -162.0, -516.0, 265.0, 3198.0, 171.0, 1540.0, 1563.0, 957.0, 4420.0, -904.0)) : (c75 ? array.from(6494.0, -1268.0, 6407.0, 7694.0, 13732.0, 6015.0, 5835.0, 7647.0, 8255.0) : array.from(7142.0, -1275.0, 7871.0, 6469.0, 9962.0, 6533.0, 4876.0, 6956.0, 9883.0))
+        array<int> ops = porMeses ? (c75 ? array.from(40, 47, 26, 23, 50, 54, 46, 20, 30, 41, 69, 21) : array.from(42, 55, 32, 24, 52, 57, 50, 21, 34, 50, 70, 25)) : (c75 ? array.from(243, 255, 288, 293, 368, 285, 343, 384, 467) : array.from(244, 256, 297, 317, 408, 296, 377, 411, 512))
+        int nFil = nombres.size()
+        float tot12 = 0.0
+        int pos12 = 0
+        celda(tM, 0, 0, porMeses ? "MES" : "AÑO", C_TEXTO, C_CABEZA)
+        celda(tM, 1, 0, "WIN RATE", C_TEXTO, C_CABEZA)
+        celda(tM, 2, 0, "RESULTADO (" + str.tostring(contratos) + " MNQ)", C_TEXTO, C_CABEZA)
+        for i = 0 to nFil - 1
+            float u = usd.get(i) * esc
+            tot12 += u
+            pos12 += u > 0 ? 1 : 0
+            celda(tM, 0, i + 1, nombres.get(i), C_TEXTO, fondo(i))
+            celda(tM, 1, i + 1, str.tostring(wr.get(i), "#.0") + "%  (" + str.tostring(ops.get(i)) + ")", C_TEXTO, fondo(i))
+            celda(tM, 2, i + 1, usdTxt(u) + (porMeses ? " · " + signo(100 * u / capIni, "#.0") + "%" : ""), color.white, colRes(u))
+        int f0 = nFil + 1
+        if porMeses
+            celda(tM, 0, f0, "Total 12 meses", C_TENUE, C_CABEZA)
+            celda(tM, 1, f0, str.tostring(pos12) + " de 12 meses +", C_TEXTO, C_CABEZA)
+            celda(tM, 2, f0, usdTxt(tot12) + " · " + signo(100 * tot12 / capIni, "#.0") + "%", tot12 >= 0 ? C_VERDE : C_ROJO, C_CABEZA)
+            f0 += 1
+        float ddBT  = (c75 ? -3550.0 : -3223.0) * esc
+        float totBT = (c75 ? 60811.0 : 58417.0) * esc
+        celda(tM, 0, f0, "Peor racha SL (9 años)", C_TENUE, C_FONDO)
+        celda(tM, 1, f0, "13 seguidas", C_ROJO, C_FONDO)
+        celda(tM, 2, f0, "peor caída " + usdTxt(ddBT), C_ROJO, C_FONDO)
+        celda(tM, 0, f0 + 1, "Ganancia 2018-2026", C_TENUE, C_FILA)
+        celda(tM, 1, f0 + 1, usdTxt(totBT), C_VERDE, C_FILA)
+        celda(tM, 2, f0 + 1, str.tostring(capIni, "#,###") + " → " + str.tostring(capIni + totBT, "#,###") + " $", C_VERDE, C_FILA)
 
-    celda(tE, 0, 0, "BACKTEST 2018-2026", C_TEXTO, C_CABEZA)
-    celda(tE, 1, 0, "1.272 días · 3.118 ops", C_TEXTO, C_CABEZA)
-    fila(tE, 1, "Win rate", "39,8 %", C_TEXTO)
-    fila(tE, 2, "Expectancy / trade", "+0,09 R", C_VERDE)
-    fila(tE, 3, "Profit factor", "1,22", C_VERDE)
-    fila(tE, 4, "Media diaria (R)", "+0,23", C_VERDE)
-    fila(tE, 5, "Desv. estándar (R)", "1,80", C_TEXTO)
-    fila(tE, 6, "Asimetría", "1,66 → cola dcha", C_VERDE)
-    fila(tE, 7, "Curtosis (exceso)", "7,32", C_TEXTO)
-    fila(tE, 8, "% días positivos", "43,4 %", C_TEXTO)
-    fila(tE, 9, "Mejor día", "+2.916 $ · +14,6 R", C_VERDE)
-    fila(tE, 10, "Peor día", "−1.077 $ · −5,4 R", C_ROJO)
-    fila(tE, 11, "Días extremos (>2σ)", "62 de 1.272", C_TEXTO)
-    fila(tE, 12, "Años / meses positivos", "8 de 9 · 70 de 108", C_VERDE)
-    fila(tE, 13, "APEX 50K (2→1 MNQ)", "aprueba 79-81 % · pierde 3-6 %", C_TEXTO)
+        celda(tE, 0, 0, "BACKTEST 2018-2026 · " + (c75 ? "75/100" : "50/100"), C_TEXTO, C_CABEZA)
+        celda(tE, 1, 0, c75 ? "1.272 días · 2.926 ops" : "1.272 días · 3.118 ops", C_TEXTO, C_CABEZA)
+        fila(tE, 1, "Win rate", c75 ? "43,4 %" : "39,8 %", C_TEXTO)
+        fila(tE, 2, "Expectancy / trade", c75 ? "+0,07 R" : "+0,09 R", C_VERDE)
+        fila(tE, 3, "Profit factor", c75 ? "1,23" : "1,22", C_VERDE)
+        fila(tE, 4, "Media diaria (R)", c75 ? "+0,16" : "+0,23", C_VERDE)
+        fila(tE, 5, "Desv. estándar (R)", c75 ? "1,27" : "1,80", C_TEXTO)
+        fila(tE, 6, "Asimetría", c75 ? "1,56 → cola dcha" : "1,66 → cola dcha", C_VERDE)
+        fila(tE, 7, "Curtosis (exceso)", c75 ? "6,34" : "7,32", C_TEXTO)
+        fila(tE, 8, "% días positivos", c75 ? "45,2 %" : "43,4 %", C_TEXTO)
+        fila(tE, 9, "Mejor día", usdTxt((c75 ? 2923.0 : 2916.0) * esc) + (c75 ? " · +9,7 R" : " · +14,6 R"), C_VERDE)
+        fila(tE, 10, "Peor día", usdTxt((c75 ? -1142.0 : -1077.0) * esc) + (c75 ? " · −3,8 R" : " · −5,4 R"), C_ROJO)
+        fila(tE, 11, "Días extremos (>2σ)", c75 ? "56 de 1.272" : "62 de 1.272", C_TEXTO)
+        fila(tE, 12, "Años / meses positivos", c75 ? "8 de 9 · 72 de 108" : "8 de 9 · 70 de 108", C_VERDE)
+        fila(tE, 13, c75 ? "LucidFlex 50K (1 MNQ)" : "APEX 50K (2→1 MNQ)", c75 ? "aprueba 68 % · pierde 0 %" : "aprueba 79-81 % · pierde 3-6 %", C_TEXTO)
 
 if barstate.islast and verEsc and not compacto and fuente == "Historial del gráfico"
     int n = resU.size()
@@ -427,10 +443,10 @@ if barstate.islast and verEsc and not compacto and fuente == "Historial del grá
 // Modo compacto: una sola tarjeta con lo esencial del backtest
 if barstate.islast and verEsc and compacto
     table.clear(tE, 0, 0, 1, 19)
-    table.cell(tE, 0, 0, "BACKTEST 2018-2026 · 2 MNQ", text_color = C_ORO, bgcolor = C_CABEZA, text_size = txtSize)
+    table.cell(tE, 0, 0, "BACKTEST 2018-2026 · " + str.tostring(contratos) + " MNQ", text_color = C_ORO, bgcolor = C_CABEZA, text_size = txtSize)
     table.merge_cells(tE, 0, 0, 1, 0)
-    fila(tE, 1, "Win rate · Profit factor", "39,8 % · 1,22", C_TEXTO)
-    fila(tE, 2, "Ganancia media / año", "+6.490 $", C_VERDE)
+    fila(tE, 1, "Win rate · Profit factor", c75 ? "43,4 % · 1,23" : "39,8 % · 1,22", C_TEXTO)
+    fila(tE, 2, "Ganancia media / año", usdTxt((c75 ? 6757.0 : 6491.0) * esc), C_VERDE)
     fila(tE, 3, "Años positivos", "8 de 9", C_VERDE)
-    fila(tE, 4, "Peor racha", "13 SL · −3.223 $", C_ROJO)
-    fila(tE, 5, "APEX 50K (2→1 MNQ)", "aprueba ~80 %", C_TEXTO)
+    fila(tE, 4, "Peor racha", "13 SL · " + usdTxt((c75 ? -3550.0 : -3223.0) * esc), C_ROJO)
+    fila(tE, 5, "Configuración", hayBT ? (c75 ? "stop 75 · objetivo 100" : "stop 50 · objetivo 100") : "sin datos de laboratorio", hayBT ? C_TEXTO : color.orange)
