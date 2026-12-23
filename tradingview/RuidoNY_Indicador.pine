@@ -25,6 +25,7 @@ capIni    = input.float(50000, "Capital inicial", group = g2)
 costePts  = input.float(1.75, "Costes por operación (puntos)", minval = 0, group = g2)
 g3 = "Paneles"
 fuente    = input.string("Backtest 2018-2026 (laboratorio)", "Estadísticas", options = ["Backtest 2018-2026 (laboratorio)", "Historial del gráfico"], group = g3)
+tablaBT   = input.string("Últimos 12 meses", "Tabla del backtest", options = ["Últimos 12 meses", "Por años"], group = g3)
 verBandas = input.bool(true, "Panel con las bandas del día", group = g3)
 verEsc    = input.bool(true, "Paneles del escáner", group = g3)
 verCajas  = input.bool(true, "Cajas de riesgo / objetivo en cada operación", group = g3)
@@ -267,30 +268,33 @@ var table tE = table.new(position.bottom_right, 2, 20, bgcolor = C_FONDO, frame_
 
 if barstate.islast and verEsc and not compacto and fuente == "Backtest 2018-2026 (laboratorio)"
     // Laboratorio: NQ 2018-01 → 2026-12-22, misma lógica que este indicador, 2 MNQ fijos, costes incluidos.
-    array<string> nombres = array.from("2018", "2019", "2020", "2021", "2022", "2023", "2024", "2025", "2026")
-    array<float>  wr  = array.from(39.8, 30.1, 40.4, 42.0, 41.2, 44.9, 40.3, 38.9, 39.3)
-    array<float>  usd = array.from(7142.0, -1275.0, 7871.0, 6469.0, 9962.0, 6533.0, 4876.0, 6956.0, 9883.0)
-    array<int>    ops = array.from(244, 256, 297, 317, 408, 296, 377, 411, 512)
-    celda(tM, 0, 0, "AÑO", C_TEXTO, C_CABEZA)
+    // Por años o por meses (últimos 12 meses del laboratorio, hasta el 22-12-2026)
+    bool porMeses = tablaBT == "Últimos 12 meses"
+    array<string> nombres = porMeses ? array.from("Ene 2026", "Feb 2026", "Mar 2026", "Abr 2026", "May 2026", "Jun 2026", "Jul 2026", "Ago 2026", "Sep 2026", "Oct 2026", "Nov 2026", "Dic 2026*") : array.from("2018", "2019", "2020", "2021", "2022", "2023", "2024", "2025", "2026")
+    array<float>  wr  = porMeses ? array.from(28.6, 38.2, 34.4, 33.3, 36.5, 45.6, 34.0, 52.4, 47.1, 40.0, 47.1, 28.0) : array.from(39.8, 30.1, 40.4, 42.0, 41.2, 44.9, 40.3, 38.9, 39.3)
+    array<float>  usd = porMeses ? array.from(-1834.0, 1185.0, -162.0, -516.0, 265.0, 3198.0, 171.0, 1540.0, 1563.0, 957.0, 4420.0, -904.0) : array.from(7142.0, -1275.0, 7871.0, 6469.0, 9962.0, 6533.0, 4876.0, 6956.0, 9883.0)
+    array<int>    ops = porMeses ? array.from(42, 55, 32, 24, 52, 57, 50, 21, 34, 50, 70, 25) : array.from(244, 256, 297, 317, 408, 296, 377, 411, 512)
+    int nFil = nombres.size()
+    celda(tM, 0, 0, porMeses ? "MES" : "AÑO", C_TEXTO, C_CABEZA)
     celda(tM, 1, 0, "WIN RATE", C_TEXTO, C_CABEZA)
     celda(tM, 2, 0, "RESULTADO (2 MNQ)", C_TEXTO, C_CABEZA)
-    for i = 0 to 8
+    for i = 0 to nFil - 1
         float u = usd.get(i)
         celda(tM, 0, i + 1, nombres.get(i), C_TEXTO, fondo(i))
         celda(tM, 1, i + 1, str.tostring(wr.get(i), "#.0") + "%  (" + str.tostring(ops.get(i)) + ")", C_TEXTO, fondo(i))
-        celda(tM, 2, i + 1, usdTxt(u), color.white, colRes(u))
-    celda(tM, 0, 10, "Peor racha SL", C_TENUE, C_CABEZA)
-    celda(tM, 1, 10, "13 seguidas", C_ROJO, C_CABEZA)
-    celda(tM, 2, 10, "", C_TENUE, C_CABEZA)
-    celda(tM, 0, 11, "Peor drawdown", C_TENUE, C_FONDO)
-    celda(tM, 1, 11, "−3.223 $", C_ROJO, C_FONDO)
-    celda(tM, 2, 11, "antes de recuperar", C_TENUE, C_FONDO)
-    celda(tM, 0, 12, "Capital final", C_TENUE, C_FILA)
-    celda(tM, 1, 12, "108.417 $", C_VERDE, C_FILA)
-    celda(tM, 2, 12, "desde 50.000 $", C_TENUE, C_FILA)
-    celda(tM, 0, 13, "Ganancia total", C_TENUE, C_FONDO)
-    celda(tM, 1, 13, "+58.417 $", C_VERDE, C_FONDO)
-    celda(tM, 2, 13, "+116,8 % en 9 años", C_VERDE, C_FONDO)
+        celda(tM, 2, i + 1, usdTxt(u) + (porMeses ? " · " + signo(100 * u / 50000, "#.0") + "%" : ""), color.white, colRes(u))
+    int f0 = nFil + 1
+    if porMeses
+        celda(tM, 0, f0, "Total 12 meses", C_TENUE, C_CABEZA)
+        celda(tM, 1, f0, "8 de 12 meses +", C_TEXTO, C_CABEZA)
+        celda(tM, 2, f0, "+9.883 $ · +19,8 %", C_VERDE, C_CABEZA)
+        f0 += 1
+    celda(tM, 0, f0, "Peor racha SL (9 años)", C_TENUE, C_FONDO)
+    celda(tM, 1, f0, "13 seguidas", C_ROJO, C_FONDO)
+    celda(tM, 2, f0, "peor caída −3.223 $", C_ROJO, C_FONDO)
+    celda(tM, 0, f0 + 1, "Ganancia 2018-2026", C_TENUE, C_FILA)
+    celda(tM, 1, f0 + 1, "+58.417 $", C_VERDE, C_FILA)
+    celda(tM, 2, f0 + 1, "50.000 → 108.417 $", C_VERDE, C_FILA)
 
     celda(tE, 0, 0, "BACKTEST 2018-2026", C_TEXTO, C_CABEZA)
     celda(tE, 1, 0, "1.272 días · 3.118 ops", C_TEXTO, C_CABEZA)
