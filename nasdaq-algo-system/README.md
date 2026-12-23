@@ -1,12 +1,12 @@
 # NASDAQ ALGO SYSTEM
 
-Infraestructura de investigación y señales intradía para MNQ/NQ. **Investigación: ninguna estrategia se da por rentable
-sin validación fuera de muestra. No ejecuta órdenes reales.**
-
-Estado: fases 1-2 (inspección y capa de datos) terminadas → `research/reports/fase1_2_datos.md`.
+Investigación y señales intradía para MNQ/NQ. **No ejecuta órdenes reales.** Estrategia validada: banda de ruido
+(PF ≈ 1,2 fuera de muestra). ORB y VWAP como entrada: descartados con datos.
 
 ```
-python main.py validate --symbol NQ     # carga, valida y guarda data/processed/NQ_1m.parquet + informe
-python -m pytest -q tests
+python main.py validate --symbol NQ      # datos → data/processed/NQ_1m.parquet + validación
+python main.py paper --desde 2025-01-01  # papel (reproducción histórica; alertas solo en logs/)
+python main.py dashboard                 # panel Streamlit
+python -m pytest -q tests                # 51 pruebas
 ```
-Zona de referencia America/New_York (datos en UTC). Precios sin ajustar por vencimientos (documentado).
+Informes por fase en `research/reports/` (fase1_2 … fase10_11_12). Zona de referencia America/New_York.
